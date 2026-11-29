@@ -12,9 +12,13 @@ namespace {
 int64_t next_window_id_ = 0;
 
 bool IsWebViewRuntimeAvailable() {
-  LPWSTR version_info;
-  GetAvailableCoreWebView2BrowserVersionString(nullptr, &version_info);
-  return version_info != nullptr;
+  LPWSTR version_info = nullptr;
+  HRESULT hr = GetAvailableCoreWebView2BrowserVersionString(nullptr, &version_info);
+  bool available = SUCCEEDED(hr) && version_info != nullptr && version_info[0] != L'\0';
+  if (version_info) {
+    CoTaskMemFree(version_info);
+  }
+  return available;
 }
 
 }  // namespace
