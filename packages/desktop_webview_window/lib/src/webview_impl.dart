@@ -82,7 +82,7 @@ class WebviewImpl extends Webview {
   @override
   void registerJavaScriptMessageHandler(
       String name, JavaScriptMessageHandler handler) {
-    if (!Platform.isMacOS) {
+    if (!(Platform.isMacOS || Platform.isLinux)) {
       return;
     }
     assert(!_closed);
@@ -100,7 +100,7 @@ class WebviewImpl extends Webview {
 
   @override
   void unregisterJavaScriptMessageHandler(String name) {
-    if (!Platform.isMacOS) {
+    if (!(Platform.isMacOS || Platform.isLinux)) {
       return;
     }
     if (_closed) {

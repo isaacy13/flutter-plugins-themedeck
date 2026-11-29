@@ -28,7 +28,14 @@ gboolean on_load_failed_with_tls_errors(
 GtkWidget *on_create(WebKitWebView *web_view,
                      WebKitNavigationAction *navigation_action,
                      gpointer user_data) {
-  return GTK_WIDGET(web_view);
+  // WebKit expects either a new view related to web_view or nullptr here.
+  // Handing back web_view itself aborts in WebCore on some builds, so open
+  // user-clicked links in the same view and drop script-opened windows.
+  if (webkit_navigation_action_is_user_gesture(navigation_action)) {
+    webkit_web_view_load_request(
+        web_view, webkit_navigation_action_get_request(navigation_action));
+  }
+  return nullptr;
 }
 
 void on_load_changed(WebKitWebView *web_view,
@@ -46,16 +53,38 @@ gboolean decide_policy_cb(WebKitWebView *web_view,
   return window->DecidePolicy(decision, type);
 }
 
+std::string json_escape(const std::string &value) {
+  std::string escaped = "\"";
+  for (const char c : value) {
+    switch (c) {
+      case '"': escaped += "\\\""; break;
+      case '\\': escaped += "\\\\"; break;
+      case '\b': escaped += "\\b"; break;
+      case '\f': escaped += "\\f"; break;
+      case '\n': escaped += "\\n"; break;
+      case '\r': escaped += "\\r"; break;
+      case '\t': escaped += "\\t"; break;
+      default:
+        if (static_cast<unsigned char>(c) < 0x20) {
+          char buffer[8];
+          snprintf(buffer, sizeof(buffer), "\\u%04x", c);
+          escaped += buffer;
+        } else {
+          escaped += c;
+        }
+    }
+  }
+  escaped += "\"";
+  return escaped;
+}
+
 }
 
 WebviewWindow::WebviewWindow(
     FlMethodChannel *method_channel,
     int64_t window_id,
     std::function<void()> on_close_callback,
-    const std::string &title,
-    int width,
-    int height,
-    int title_bar_height
+    const WebviewWindowConfiguration &configuration
 ) : method_channel_(method_channel),
     window_id_(window_id),
     on_close_callback_(std::move(on_close_callback)),
@@ -66,35 +95,57 @@ WebviewWindow::WebviewWindow(
   g_signal_connect(G_OBJECT(window_), "destroy",
                    G_CALLBACK(+[](GtkWidget *, gpointer arg) {
                      auto *window = static_cast<WebviewWindow *>(arg);
-                     if (window->on_close_callback_) {
-                       window->on_close_callback_();
-                     }
+                     // on_close_callback_ erases this window from the plugin's
+                     // map, which deletes it, so notify Dart first and run the
+                     // callback last, from a local copy.
+                     auto on_close = std::move(window->on_close_callback_);
+                     window->window_ = nullptr;
+                     window->webview_ = nullptr;
                      auto *args = fl_value_new_map();
                      fl_value_set(args, fl_value_new_string("id"), fl_value_new_int(window->window_id_));
                      fl_method_channel_invoke_method(
                          FL_METHOD_CHANNEL(window->method_channel_), "onWindowClose", args,
                          nullptr, nullptr, nullptr);
+                     if (on_close) {
+                       on_close();
+                     }
                    }), this);
-  gtk_window_set_title(GTK_WINDOW(window_), title.c_str());
-  gtk_window_set_default_size(GTK_WINDOW(window_), width, height);
-  gtk_window_set_position(GTK_WINDOW(window_), GTK_WIN_POS_CENTER);
+  gtk_window_set_title(GTK_WINDOW(window_), configuration.title.c_str());
+  gtk_window_set_decorated(GTK_WINDOW(window_), configuration.show_title_bar);
+
+  if (configuration.use_window_position_and_size) {
+    gtk_window_move(GTK_WINDOW(window_), configuration.pos_x, configuration.pos_y);
+    if (configuration.width > 0 && configuration.height > 0) {
+      gtk_window_set_default_size(GTK_WINDOW(window_), configuration.width, configuration.height);
+    }
+  } else {
+    gtk_window_set_default_size(GTK_WINDOW(window_), configuration.width, configuration.height);
+    gtk_window_set_position(GTK_WINDOW(window_), GTK_WIN_POS_CENTER);
+  }
+  if (configuration.open_maximized) {
+    gtk_window_maximize(GTK_WINDOW(window_));
+  }
 
   box_ = GTK_BOX(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
   gtk_container_add(GTK_CONTAINER(window_), GTK_WIDGET(box_));
 
-  // initial flutter_view
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  const char *args[] = {"web_view_title_bar", g_strdup_printf("%ld", window_id), nullptr};
-  fl_dart_project_set_dart_entrypoint_arguments(project, const_cast<char **>(args));
-  auto *title_bar = fl_view_new(project);
+  // Every title bar is a separate Flutter engine, so only spin one up when it
+  // will actually be visible.
+  FlView *title_bar = nullptr;
+  if (configuration.title_bar_height > 0) {
+    g_autoptr(FlDartProject) project = fl_dart_project_new();
+    const char *args[] = {"web_view_title_bar", g_strdup_printf("%ld", window_id), nullptr};
+    fl_dart_project_set_dart_entrypoint_arguments(project, const_cast<char **>(args));
+    title_bar = fl_view_new(project);
 
-  g_autoptr(FlPluginRegistrar) desktop_webview_window_registrar =
-      fl_plugin_registry_get_registrar_for_plugin(FL_PLUGIN_REGISTRY(title_bar), "DesktopWebviewWindowPlugin");
-  client_message_channel_plugin_register_with_registrar(desktop_webview_window_registrar);
+    g_autoptr(FlPluginRegistrar) desktop_webview_window_registrar =
+        fl_plugin_registry_get_registrar_for_plugin(FL_PLUGIN_REGISTRY(title_bar), "DesktopWebviewWindowPlugin");
+    client_message_channel_plugin_register_with_registrar(desktop_webview_window_registrar);
 
-  gtk_widget_set_size_request(GTK_WIDGET(title_bar), -1, title_bar_height);
-  gtk_widget_set_vexpand(GTK_WIDGET(title_bar), FALSE);
-  gtk_box_pack_start(box_, GTK_WIDGET(title_bar), FALSE, FALSE, 0);
+    gtk_widget_set_size_request(GTK_WIDGET(title_bar), -1, configuration.title_bar_height);
+    gtk_widget_set_vexpand(GTK_WIDGET(title_bar), FALSE);
+    gtk_box_pack_start(box_, GTK_WIDGET(title_bar), FALSE, FALSE, 0);
+  }
 
   // initial web_view
   webview_ = webkit_web_view_new();
@@ -109,24 +160,37 @@ WebviewWindow::WebviewWindow(
 
   auto settings = webkit_web_view_get_settings(WEBKIT_WEB_VIEW(webview_));
   webkit_settings_set_javascript_can_open_windows_automatically(settings, true);
+  webkit_settings_set_media_playback_requires_user_gesture(settings, false);
   default_user_agent_ = webkit_settings_get_user_agent(settings);
   gtk_box_pack_end(box_, webview_, true, true, 0);
 
   gtk_widget_show_all(GTK_WIDGET(window_));
   gtk_widget_grab_focus(GTK_WIDGET(webview_));
 
-  // FROM: https://github.com/leanflutter/window_manager/pull/343
-  // Disconnect all delete-event handlers first in flutter 3.10.1, which causes delete_event not working.
-  // Issues from flutter/engine: https://github.com/flutter/engine/pull/40033
-  guint handler_id = g_signal_handler_find(window_, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, title_bar);
-  if (handler_id > 0) {
-    g_signal_handler_disconnect(window_, handler_id);
+  if (title_bar) {
+    // FROM: https://github.com/leanflutter/window_manager/pull/343
+    // Disconnect all delete-event handlers first in flutter 3.10.1, which causes delete_event not working.
+    // Issues from flutter/engine: https://github.com/flutter/engine/pull/40033
+    guint handler_id = g_signal_handler_find(window_, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, title_bar);
+    if (handler_id > 0) {
+      g_signal_handler_disconnect(window_, handler_id);
+    }
   }
 }
 
 WebviewWindow::~WebviewWindow() {
+  // Reached with a live window only when the owning engine shuts down; without
+  // this the GTK window (and any media it plays) would outlive its controller.
+  if (webview_) {
+    auto *manager = webkit_web_view_get_user_content_manager(WEBKIT_WEB_VIEW(webview_));
+    g_object_set_data(G_OBJECT(manager), "desktop_webview_window_owner", nullptr);
+    g_signal_handlers_disconnect_by_data(webview_, this);
+  }
+  if (window_) {
+    g_signal_handlers_disconnect_by_data(window_, this);
+    gtk_widget_destroy(window_);
+  }
   g_object_unref(method_channel_);
-  printf("~WebviewWindow\n");
 }
 
 void WebviewWindow::Navigate(const char *url) {
@@ -135,13 +199,13 @@ void WebviewWindow::Navigate(const char *url) {
 
 void WebviewWindow::RunJavaScriptWhenContentReady(const char *java_script) {
   auto *manager = webkit_web_view_get_user_content_manager(WEBKIT_WEB_VIEW(webview_));
-  webkit_user_content_manager_add_script(
-      manager,
-      webkit_user_script_new(java_script,
-                             WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
-                             WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,
-                             nullptr,
-                             nullptr));
+  auto *script = webkit_user_script_new(java_script,
+                                        WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
+                                        WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,
+                                        nullptr,
+                                        nullptr);
+  webkit_user_content_manager_add_script(manager, script);
+  webkit_user_script_unref(script);
 }
 
 void WebviewWindow::SetApplicationNameForUserAgent(const std::string &app_name) {
@@ -150,7 +214,9 @@ void WebviewWindow::SetApplicationNameForUserAgent(const std::string &app_name) 
 }
 
 void WebviewWindow::Close() {
-  gtk_window_close(GTK_WINDOW(window_));
+  if (window_) {
+    gtk_window_close(GTK_WINDOW(window_));
+  }
 }
 
 void WebviewWindow::OnLoadChanged(WebKitLoadEvent load_event) {
@@ -235,8 +301,105 @@ void WebviewWindow::EvaluateJavaScript(const char *java_script, FlMethodCall *ca
         } else {
           auto *js_value = jsc_value_to_json(js_result, 0);
           fl_method_call_respond_success(call, js_value ? fl_value_new_string(js_value) : nullptr, nullptr);
+          g_free(js_value);
+          g_object_unref(js_result);
         }
         g_object_unref(call);
       },
       g_object_ref(call));
+}
+
+void WebviewWindow::RegisterJavaScriptInterface(const std::string &name) {
+  if (script_message_handlers_.count(name)) {
+    return;
+  }
+  auto *manager = webkit_web_view_get_user_content_manager(WEBKIT_WEB_VIEW(webview_));
+  if (!webkit_user_content_manager_register_script_message_handler(manager, name.c_str())) {
+    g_warning("failed to register script message handler: %s", name.c_str());
+    return;
+  }
+  auto *closure_name = g_strdup(name.c_str());
+  auto signal = "script-message-received::" + name;
+  auto handler_id = g_signal_connect_data(
+      manager, signal.c_str(),
+      G_CALLBACK(+[](WebKitUserContentManager *manager,
+                     WebKitJavascriptResult *result,
+                     gpointer user_data) {
+        auto *window = static_cast<WebviewWindow *>(
+            g_object_get_data(G_OBJECT(manager), "desktop_webview_window_owner"));
+        if (window) {
+          window->OnScriptMessageReceived(static_cast<const char *>(user_data), result);
+        }
+      }),
+      closure_name,
+      [](gpointer data, GClosure *) { g_free(data); },
+      G_CONNECT_DEFAULT);
+  g_object_set_data(G_OBJECT(manager), "desktop_webview_window_owner", this);
+  script_message_handlers_[name] = handler_id;
+}
+
+void WebviewWindow::UnregisterJavaScriptInterface(const std::string &name) {
+  auto it = script_message_handlers_.find(name);
+  if (it == script_message_handlers_.end()) {
+    return;
+  }
+  auto *manager = webkit_web_view_get_user_content_manager(WEBKIT_WEB_VIEW(webview_));
+  g_signal_handler_disconnect(manager, it->second);
+  webkit_user_content_manager_unregister_script_message_handler(manager, name.c_str());
+  script_message_handlers_.erase(it);
+}
+
+void WebviewWindow::OnScriptMessageReceived(const std::string &name, WebKitJavascriptResult *result) {
+  auto *value = webkit_javascript_result_get_js_value(result);
+  gchar *body = jsc_value_is_string(value) ? jsc_value_to_string(value) : jsc_value_to_json(value, 0);
+  auto *args = fl_value_new_map();
+  fl_value_set(args, fl_value_new_string("id"), fl_value_new_int(window_id_));
+  fl_value_set(args, fl_value_new_string("name"), fl_value_new_string(name.c_str()));
+  fl_value_set(args, fl_value_new_string("body"), body ? fl_value_new_string(body) : fl_value_new_null());
+  fl_method_channel_invoke_method(
+      FL_METHOD_CHANNEL(method_channel_), "onJavaScriptMessage", args,
+      nullptr, nullptr, nullptr);
+  g_free(body);
+}
+
+void WebviewWindow::PostWebMessage(const std::string &message, bool is_json) {
+  auto data = is_json ? message : json_escape(message);
+  auto script = "window.dispatchEvent(new MessageEvent('message', {data: " + data + "}));";
+  webkit_web_view_evaluate_javascript(
+      WEBKIT_WEB_VIEW(webview_), script.c_str(), -1, nullptr, nullptr, nullptr, nullptr, nullptr);
+}
+
+void WebviewWindow::SetVisibility(bool visible) {
+  if (visible) {
+    gtk_widget_show(window_);
+  } else {
+    gtk_widget_hide(window_);
+  }
+}
+
+void WebviewWindow::Move(int x, int y, int width, int height) {
+  // A zero-sized frame is how callers hide the window on other platforms.
+  if (width <= 0 || height <= 0) {
+    gtk_widget_hide(window_);
+    return;
+  }
+  gtk_window_move(GTK_WINDOW(window_), x, y);
+  gtk_window_resize(GTK_WINDOW(window_), width, height);
+  if (!gtk_widget_get_visible(window_)) {
+    gtk_widget_show(window_);
+  }
+}
+
+void WebviewWindow::BringToForeground(bool maximized) {
+  gtk_widget_show(window_);
+  if (maximized) {
+    gtk_window_maximize(GTK_WINDOW(window_));
+  }
+  gtk_window_present(GTK_WINDOW(window_));
+}
+
+void WebviewWindow::OpenDevTools() {
+  auto *settings = webkit_web_view_get_settings(WEBKIT_WEB_VIEW(webview_));
+  webkit_settings_set_enable_developer_extras(settings, true);
+  webkit_web_inspector_show(webkit_web_view_get_inspector(WEBKIT_WEB_VIEW(webview_)));
 }

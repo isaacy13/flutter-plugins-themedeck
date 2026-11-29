@@ -10,7 +10,20 @@
 #include <webkit2/webkit2.h>
 #include <functional>
 
+#include <map>
 #include <string>
+
+struct WebviewWindowConfiguration {
+  std::string title;
+  int width = 1280;
+  int height = 720;
+  int pos_x = 0;
+  int pos_y = 0;
+  bool show_title_bar = true;
+  int title_bar_height = 40;
+  bool use_window_position_and_size = false;
+  bool open_maximized = false;
+};
 
 class WebviewWindow {
  public:
@@ -18,8 +31,7 @@ class WebviewWindow {
       FlMethodChannel *method_channel,
       int64_t window_id,
       std::function<void()> on_close_callback,
-      const std::string &title, int width, int height,
-      int title_bar_height
+      const WebviewWindowConfiguration &configuration
   );
 
   virtual ~WebviewWindow();
@@ -47,6 +59,22 @@ class WebviewWindow {
 
   void EvaluateJavaScript(const char *java_script, FlMethodCall* call);
 
+  void RegisterJavaScriptInterface(const std::string &name);
+
+  void UnregisterJavaScriptInterface(const std::string &name);
+
+  void OnScriptMessageReceived(const std::string &name, WebKitJavascriptResult *result);
+
+  void PostWebMessage(const std::string &message, bool is_json);
+
+  void SetVisibility(bool visible);
+
+  void Move(int x, int y, int width, int height);
+
+  void BringToForeground(bool maximized);
+
+  void OpenDevTools();
+
  private:
   FlMethodChannel *method_channel_;
   int64_t window_id_;
@@ -57,6 +85,8 @@ class WebviewWindow {
   GtkWidget *window_ = nullptr;
   GtkWidget *webview_ = nullptr;
   GtkBox *box_ = nullptr;
+
+  std::map<std::string, gulong> script_message_handlers_;
 
 };
 
