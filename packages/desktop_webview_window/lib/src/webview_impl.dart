@@ -16,6 +16,10 @@ class WebviewImpl extends Webview {
 
   bool _closed = false;
 
+  // set as soon as close() is called; the native side only reports
+  // onWindowClose later, and calls in between hit a removed window
+  bool _closeRequested = false;
+
   PromptHandler? _promptHandler;
 
   final _closeCompleter = Completer<void>();
@@ -35,7 +39,36 @@ class WebviewImpl extends Webview {
 
   void onClosed() {
     _closed = true;
-    _closeCompleter.complete();
+    if (!_closeCompleter.isCompleted) {
+      _closeCompleter.complete();
+    }
+  }
+
+  static final _windowGoneMessage = RegExp(r'can not (find|found) webview');
+
+  static bool isWindowGoneError(Object error) =>
+      error is PlatformException &&
+      error.code == '0' &&
+      _windowGoneMessage.hasMatch(error.message ?? '');
+
+  /// Calls [method] on this webview. Once the window is closed (or closing)
+  /// calls are no-ops returning null instead of throwing
+  /// "can not find webview window for id" from an unawaited future.
+  Future<T?> _invoke<T>(String method, Map<String, dynamic> arguments) async {
+    if (_closed || _closeRequested) {
+      return null;
+    }
+    try {
+      return await channel.invokeMethod<T>(method, {
+        "viewId": viewId,
+        ...arguments,
+      });
+    } on PlatformException catch (e) {
+      if (!isWindowGoneError(e)) {
+        rethrow;
+      }
+      return null;
+    }
   }
 
   void onJavaScriptMessage(String name, dynamic body) {
@@ -92,8 +125,7 @@ class WebviewImpl extends Webview {
     assert(name.isNotEmpty);
     assert(!_javaScriptMessageHandlers.containsKey(name));
     _javaScriptMessageHandlers[name] = handler;
-    channel.invokeMethod("registerJavaScripInterface", {
-      "viewId": viewId,
+    _invoke("registerJavaScripInterface", {
       "name": name,
     });
   }
@@ -106,8 +138,7 @@ class WebviewImpl extends Webview {
     if (_closed) {
       return;
     }
-    channel.invokeMethod("unregisterJavaScripInterface", {
-      "viewId": viewId,
+    _invoke("unregisterJavaScripInterface", {
       "name": name,
     });
   }
@@ -122,9 +153,8 @@ class WebviewImpl extends Webview {
 
   @override
   void launch(String url) async {
-    await channel.invokeMethod("launch", {
+    await _invoke("launch", {
       "url": url,
-      "viewId": viewId,
     });
   }
 
@@ -136,8 +166,7 @@ class WebviewImpl extends Webview {
     if (!Platform.isMacOS) {
       return;
     }
-    channel.invokeMethod("setBrightness", {
-      "viewId": viewId,
+    _invoke("setBrightness", {
       "brightness": brightness?.index ?? -1,
     });
   }
@@ -148,8 +177,7 @@ class WebviewImpl extends Webview {
       return;
     }
     assert(javaScript.trim().isNotEmpty);
-    channel.invokeMethod("addScriptToExecuteOnDocumentCreated", {
-      "viewId": viewId,
+    _invoke("addScriptToExecuteOnDocumentCreated", {
       "javaScript": javaScript,
     });
   }
@@ -159,29 +187,26 @@ class WebviewImpl extends Webview {
     if (!(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
       return;
     }
-    await channel.invokeMethod("setApplicationNameForUserAgent", {
-      "viewId": viewId,
+    await _invoke("setApplicationNameForUserAgent", {
       "applicationName": applicationName,
     });
   }
 
   @override
   Future<void> forward() {
-    return channel.invokeMethod("forward", {"viewId": viewId});
+    return _invoke("forward", {});
   }
 
   @override
   Future<void> setWebviewWindowVisibility(bool visible) {
-    return channel.invokeMethod("setWebviewWindowVisibility", {
-      "viewId": viewId,
+    return _invoke("setWebviewWindowVisibility", {
       "visible": visible,
     });
   }
 
   @override
   Future<void> moveWebviewWindow(int left, int top, int width, int height) {
-    return channel.invokeMethod("moveWebviewWindow", {
-      "viewId": viewId,
+    return _invoke("moveWebviewWindow", {
       "left": left,
       "top": top,
       "width": width,
@@ -191,30 +216,29 @@ class WebviewImpl extends Webview {
 
   @override
   Future<void> bringToForeground({bool maximized = false}) {
-    return channel.invokeMethod("bringToForeground", {
-      "viewId": viewId,
+    return _invoke("bringToForeground", {
       "maximized": maximized,
     });
   }
 
   @override
   Future<void> back() {
-    return channel.invokeMethod("back", {"viewId": viewId});
+    return _invoke("back", {});
   }
 
   @override
   Future<void> reload() {
-    return channel.invokeMethod("reload", {"viewId": viewId});
+    return _invoke("reload", {});
   }
 
   @override
   Future<void> stop() {
-    return channel.invokeMethod("stop", {"viewId": viewId});
+    return _invoke("stop", {});
   }
 
   @override
   Future<void> openDevToolsWindow() {
-    return channel.invokeMethod('openDevToolsWindow', {"viewId": viewId});
+    return _invoke('openDevToolsWindow', {});
   }
 
   @override
@@ -244,16 +268,16 @@ class WebviewImpl extends Webview {
 
   @override
   void close() {
-    if (_closed) {
+    if (_closed || _closeRequested) {
       return;
     }
-    channel.invokeMethod("close", {"viewId": viewId});
+    _invoke("close", {});
+    _closeRequested = true;
   }
 
   @override
   Future<String?> evaluateJavaScript(String javaScript) async {
-    final dynamic result = await channel.invokeMethod("evaluateJavaScript", {
-      "viewId": viewId,
+    final dynamic result = await _invoke("evaluateJavaScript", {
       "javaScriptString": javaScript,
     });
     if (result is String || result == null) {
@@ -264,16 +288,14 @@ class WebviewImpl extends Webview {
 
   @override
   Future<void> postWebMessageAsString(String webMessage) async {
-    return channel.invokeMethod("postWebMessageAsString", {
-      "viewId": viewId,
+    return _invoke("postWebMessageAsString", {
       "webMessage": webMessage,
     });
   }
 
   @override
   Future<void> postWebMessageAsJson(String webMessage) async {
-    return channel.invokeMethod("postWebMessageAsJson", {
-      "viewId": viewId,
+    return _invoke("postWebMessageAsJson", {
       "webMessage": webMessage,
     });
   }
