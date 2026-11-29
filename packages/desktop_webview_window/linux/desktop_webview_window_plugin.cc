@@ -190,9 +190,25 @@ static void webview_window_plugin_handle_method_call(
 }
 
 static void webview_window_plugin_dispose(GObject *object) {
-  delete WEBVIEW_WINDOW_PLUGIN(object)->windows;
-  g_object_unref(WEBVIEW_WINDOW_PLUGIN(object)->method_channel);
+  auto *self = WEBVIEW_WINDOW_PLUGIN(object);
+  delete self->windows;
+  self->windows = nullptr;
+  g_clear_object(&self->method_channel);
   G_OBJECT_CLASS(webview_window_plugin_parent_class)->dispose(object);
+}
+
+// The channel holds a reference to the plugin and the plugin to the channel,
+// so neither is released when its engine shuts down. Without this, the
+// webviews of a window whose engine died (e.g. a sub-window destroyed from
+// outside) stay on screen with nothing left to close them.
+static void on_view_destroyed(GtkWidget *view, gpointer user_data) {
+  auto *self = WEBVIEW_WINDOW_PLUGIN(user_data);
+  if (self->windows) {
+    self->windows->clear();
+  }
+  if (self->method_channel) {
+    fl_method_channel_set_method_call_handler(self->method_channel, nullptr, nullptr, nullptr);
+  }
 }
 
 static void webview_window_plugin_class_init(WebviewWindowPluginClass *klass) {
@@ -225,6 +241,12 @@ void desktop_webview_window_plugin_register_with_registrar(FlPluginRegistrar *re
   fl_method_channel_set_method_call_handler(channel, method_call_cb,
                                             g_object_ref(plugin),
                                             g_object_unref);
+
+  FlView *view = fl_plugin_registrar_get_view(registrar);
+  if (view) {
+    g_signal_connect_object(view, "destroy", G_CALLBACK(on_view_destroyed), plugin,
+                            static_cast<GConnectFlags>(0));
+  }
 
   g_object_unref(plugin);
 }
