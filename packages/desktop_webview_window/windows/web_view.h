@@ -7,6 +7,7 @@
 
 #include <windows.h>
 
+#include <memory>
 #include <string>
 
 #include <flutter/method_channel.h>
@@ -78,6 +79,10 @@ class WebView {
   std::function<void(HRESULT)> on_web_view_created_callback_;
 
   std::wstring user_data_folder_;
+
+  // WebView2 creation completes asynchronously and may finish after this
+  // WebView was destroyed (e.g. the window closed while loading).
+  std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 
   void OnWebviewControllerCreated();
 

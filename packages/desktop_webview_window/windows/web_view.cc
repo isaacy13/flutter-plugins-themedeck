@@ -55,7 +55,10 @@ WebView::WebView(
   CreateCoreWebView2EnvironmentWithOptions(
       nullptr, user_data_folder_.c_str(), nullptr,
       Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
-          [this](HRESULT result, ICoreWebView2Environment *env) -> HRESULT {
+          [this, alive = alive_](HRESULT result, ICoreWebView2Environment *env) -> HRESULT {
+            if (!*alive) {
+              return S_OK;
+            }
             if (!SUCCEEDED(result)) {
               on_web_view_created_callback_(result);
               return S_OK;
@@ -63,7 +66,13 @@ WebView::WebView(
             env->CreateCoreWebView2Controller(
                 view_window_.get(),
                 Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-                    [this](HRESULT result, ICoreWebView2Controller *controller) -> HRESULT {
+                    [this, alive](HRESULT result, ICoreWebView2Controller *controller) -> HRESULT {
+                      if (!*alive) {
+                        if (SUCCEEDED(result) && controller) {
+                          controller->Close();
+                        }
+                        return S_OK;
+                      }
                       on_web_view_created_callback_(result);
                       if (SUCCEEDED(result)) {
                         webview_controller_ = controller;
@@ -196,6 +205,10 @@ void WebView::OnWebviewControllerCreated() {
 
 void WebView::UpdateBounds() {
   // Resize WebView to fit the bounds of the parent window
+  // the window can be resized before WebView2 has created the controller
+  if (!webview_controller_) {
+    return;
+  }
   RECT bounds;
   GetClientRect(view_window_.get(), &bounds);
   webview_controller_->put_Bounds(bounds);
@@ -324,6 +337,7 @@ void WebView::PostWebMessageAsJson(const std::wstring& webmessage,
 }
 
 WebView::~WebView() {
+  *alive_ = false;
   if (webview_) {
     webview_->Stop();
   }
