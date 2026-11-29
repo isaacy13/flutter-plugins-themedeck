@@ -101,8 +101,8 @@ WebviewWindow::WebviewWindow(
                      auto on_close = std::move(window->on_close_callback_);
                      window->window_ = nullptr;
                      window->webview_ = nullptr;
-                     auto *args = fl_value_new_map();
-                     fl_value_set(args, fl_value_new_string("id"), fl_value_new_int(window->window_id_));
+                     g_autoptr(FlValue) args = fl_value_new_map();
+                     fl_value_set_take(args, fl_value_new_string("id"), fl_value_new_int(window->window_id_));
                      fl_method_channel_invoke_method(
                          FL_METHOD_CHANNEL(window->method_channel_), "onWindowClose", args,
                          nullptr, nullptr, nullptr);
@@ -224,10 +224,10 @@ void WebviewWindow::OnLoadChanged(WebKitLoadEvent load_event) {
   {
     auto can_go_back = webkit_web_view_can_go_back(WEBKIT_WEB_VIEW(webview_));
     auto can_go_forward = webkit_web_view_can_go_forward(WEBKIT_WEB_VIEW(webview_));
-    auto *args = fl_value_new_map();
-    fl_value_set(args, fl_value_new_string("id"), fl_value_new_int(window_id_));
-    fl_value_set(args, fl_value_new_string("canGoBack"), fl_value_new_bool(can_go_back));
-    fl_value_set(args, fl_value_new_string("canGoForward"), fl_value_new_bool(can_go_forward));
+    g_autoptr(FlValue) args = fl_value_new_map();
+    fl_value_set_take(args, fl_value_new_string("id"), fl_value_new_int(window_id_));
+    fl_value_set_take(args, fl_value_new_string("canGoBack"), fl_value_new_bool(can_go_back));
+    fl_value_set_take(args, fl_value_new_string("canGoForward"), fl_value_new_bool(can_go_forward));
     fl_method_channel_invoke_method(
         FL_METHOD_CHANNEL(method_channel_), "onHistoryChanged", args,
         nullptr, nullptr, nullptr);
@@ -236,16 +236,16 @@ void WebviewWindow::OnLoadChanged(WebKitLoadEvent load_event) {
   // notify load start/finished event.
   switch (load_event) {
     case WEBKIT_LOAD_STARTED: {
-      auto *args = fl_value_new_map();
-      fl_value_set(args, fl_value_new_string("id"), fl_value_new_int(window_id_));
+      g_autoptr(FlValue) args = fl_value_new_map();
+      fl_value_set_take(args, fl_value_new_string("id"), fl_value_new_int(window_id_));
       fl_method_channel_invoke_method(
           FL_METHOD_CHANNEL(method_channel_), "onNavigationStarted", args,
           nullptr, nullptr, nullptr);
       break;
     }
     case WEBKIT_LOAD_FINISHED: {
-      auto *args = fl_value_new_map();
-      fl_value_set(args, fl_value_new_string("id"), fl_value_new_int(window_id_));
+      g_autoptr(FlValue) args = fl_value_new_map();
+      fl_value_set_take(args, fl_value_new_string("id"), fl_value_new_int(window_id_));
       fl_method_channel_invoke_method(
           FL_METHOD_CHANNEL(method_channel_), "onNavigationCompleted", args,
           nullptr, nullptr, nullptr);
@@ -278,9 +278,9 @@ gboolean WebviewWindow::DecidePolicy(WebKitPolicyDecision *decision, WebKitPolic
     auto *navigation_action = webkit_navigation_policy_decision_get_navigation_action(navigation_decision);
     auto *request = webkit_navigation_action_get_request(navigation_action);
     auto *uri = webkit_uri_request_get_uri(request);
-    auto *args = fl_value_new_map();
-    fl_value_set(args, fl_value_new_string("id"), fl_value_new_int(window_id_));
-    fl_value_set(args, fl_value_new_string("url"), fl_value_new_string(uri));
+    g_autoptr(FlValue) args = fl_value_new_map();
+    fl_value_set_take(args, fl_value_new_string("id"), fl_value_new_int(window_id_));
+    fl_value_set_take(args, fl_value_new_string("url"), fl_value_new_string(uri));
     fl_method_channel_invoke_method(
         FL_METHOD_CHANNEL(method_channel_), "onUrlRequested", args,
         nullptr, nullptr, nullptr);
@@ -300,7 +300,8 @@ void WebviewWindow::EvaluateJavaScript(const char *java_script, FlMethodCall *ca
           g_error_free(error);
         } else {
           auto *js_value = jsc_value_to_json(js_result, 0);
-          fl_method_call_respond_success(call, js_value ? fl_value_new_string(js_value) : nullptr, nullptr);
+          g_autoptr(FlValue) response = js_value ? fl_value_new_string(js_value) : nullptr;
+          fl_method_call_respond_success(call, response, nullptr);
           g_free(js_value);
           g_object_unref(js_result);
         }
@@ -352,10 +353,10 @@ void WebviewWindow::UnregisterJavaScriptInterface(const std::string &name) {
 void WebviewWindow::OnScriptMessageReceived(const std::string &name, WebKitJavascriptResult *result) {
   auto *value = webkit_javascript_result_get_js_value(result);
   gchar *body = jsc_value_is_string(value) ? jsc_value_to_string(value) : jsc_value_to_json(value, 0);
-  auto *args = fl_value_new_map();
-  fl_value_set(args, fl_value_new_string("id"), fl_value_new_int(window_id_));
-  fl_value_set(args, fl_value_new_string("name"), fl_value_new_string(name.c_str()));
-  fl_value_set(args, fl_value_new_string("body"), body ? fl_value_new_string(body) : fl_value_new_null());
+  g_autoptr(FlValue) args = fl_value_new_map();
+  fl_value_set_take(args, fl_value_new_string("id"), fl_value_new_int(window_id_));
+  fl_value_set_take(args, fl_value_new_string("name"), fl_value_new_string(name.c_str()));
+  fl_value_set_take(args, fl_value_new_string("body"), body ? fl_value_new_string(body) : fl_value_new_null());
   fl_method_channel_invoke_method(
       FL_METHOD_CHANNEL(method_channel_), "onJavaScriptMessage", args,
       nullptr, nullptr, nullptr);

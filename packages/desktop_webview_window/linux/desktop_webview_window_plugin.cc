@@ -111,7 +111,8 @@ static void webview_window_plugin_handle_method_call(
         }, configuration);
     self->windows->insert({window_id, std::move(webview)});
     next_window_id_++;
-    fl_method_call_respond_success(method_call, fl_value_new_int(window_id), nullptr);
+    g_autoptr(FlValue) result = fl_value_new_int(window_id);
+    fl_method_call_respond_success(method_call, result, nullptr);
     return;
   }
 
@@ -131,7 +132,8 @@ static void webview_window_plugin_handle_method_call(
   }
 
   if (strcmp(method, "isWebviewAvailable") == 0) {
-    fl_method_call_respond_success(method_call, fl_value_new_bool(true), nullptr);
+    g_autoptr(FlValue) result = fl_value_new_bool(true);
+    fl_method_call_respond_success(method_call, result, nullptr);
     return;
   }
 
