@@ -35,6 +35,9 @@ WindowChannel::WindowChannel(int64_t window_id, FlMethodChannel *method_channel)
 }
 
 WindowChannel::~WindowChannel() {
+  // The channel can outlive this object while its engine shuts down, and the
+  // handler's user_data points at this object.
+  fl_method_channel_set_method_call_handler(fl_method_channel_, nullptr, nullptr, nullptr);
   g_object_unref(fl_method_channel_);
 }
 
