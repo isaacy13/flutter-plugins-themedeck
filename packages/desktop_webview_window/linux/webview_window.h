@@ -88,6 +88,10 @@ class WebviewWindow {
 
   std::map<std::string, gulong> script_message_handlers_;
 
+  // Stops the webview's signals from reaching this object, which may be
+  // deleted while WebKit is still tearing the webview down.
+  void DetachWebview();
+
 };
 
 #endif //WEBVIEW_WINDOW_LINUX_WEBVIEW_WINDOW_H_

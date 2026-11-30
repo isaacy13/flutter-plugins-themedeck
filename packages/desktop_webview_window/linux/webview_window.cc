@@ -99,8 +99,8 @@ WebviewWindow::WebviewWindow(
                      // map, which deletes it, so notify Dart first and run the
                      // callback last, from a local copy.
                      auto on_close = std::move(window->on_close_callback_);
+                     window->DetachWebview();
                      window->window_ = nullptr;
-                     window->webview_ = nullptr;
                      g_autoptr(FlValue) args = fl_value_new_map();
                      fl_value_set_take(args, fl_value_new_string("id"), fl_value_new_int(window->window_id_));
                      fl_method_channel_invoke_method(
@@ -179,18 +179,28 @@ WebviewWindow::WebviewWindow(
 }
 
 WebviewWindow::~WebviewWindow() {
+  DetachWebview();
   // Reached with a live window only when the owning engine shuts down; without
   // this the GTK window (and any media it plays) would outlive its controller.
-  if (webview_) {
-    auto *manager = webkit_web_view_get_user_content_manager(WEBKIT_WEB_VIEW(webview_));
-    g_object_set_data(G_OBJECT(manager), "desktop_webview_window_owner", nullptr);
-    g_signal_handlers_disconnect_by_data(webview_, this);
-  }
   if (window_) {
     g_signal_handlers_disconnect_by_data(window_, this);
     gtk_widget_destroy(window_);
   }
   g_object_unref(method_channel_);
+}
+
+void WebviewWindow::DetachWebview() {
+  if (!webview_) {
+    return;
+  }
+  // script messages find their window through the content manager, which can
+  // outlive the webview
+  auto *manager = webkit_web_view_get_user_content_manager(WEBKIT_WEB_VIEW(webview_));
+  if (g_object_get_data(G_OBJECT(manager), "desktop_webview_window_owner") == this) {
+    g_object_set_data(G_OBJECT(manager), "desktop_webview_window_owner", nullptr);
+  }
+  g_signal_handlers_disconnect_by_data(webview_, this);
+  webview_ = nullptr;
 }
 
 void WebviewWindow::Navigate(const char *url) {
