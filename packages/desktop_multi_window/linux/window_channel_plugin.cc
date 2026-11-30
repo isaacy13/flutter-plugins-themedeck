@@ -164,16 +164,21 @@ class ChannelRegistry {
       bidirectional_channels_;
 };
 
-static void window_channel_plugin_dispose(GObject* object) {
-  WindowChannelPlugin* self = (WindowChannelPlugin*)object;
-
+static void window_channel_plugin_unregister_all(WindowChannelPlugin* self) {
   if (self->registered_channels) {
     for (const auto& channel : *self->registered_channels) {
       ChannelRegistry::GetInstance().Unregister(channel, self);
     }
-    delete self->registered_channels;
-    self->registered_channels = nullptr;
+    self->registered_channels->clear();
   }
+}
+
+static void window_channel_plugin_dispose(GObject* object) {
+  WindowChannelPlugin* self = (WindowChannelPlugin*)object;
+
+  window_channel_plugin_unregister_all(self);
+  delete self->registered_channels;
+  self->registered_channels = nullptr;
 
   G_OBJECT_CLASS(window_channel_plugin_parent_class)->dispose(object);
 }
@@ -365,6 +370,26 @@ void window_channel_plugin_register_with_registrar(
   fl_method_channel_set_method_call_handler(plugin->channel, handle_method_call,
                                             plugin, g_object_unref);
 
-  // Keep plugin alive - it will be cleaned up when the registrar is destroyed
-  g_object_ref(plugin);
+  // The plugin lives as long as its engine's view. Once the view is destroyed
+  // (its window closed) the engine can't answer calls anymore, so its channels
+  // are unregistered: callers get CHANNEL_UNREGISTERED instead of waiting
+  // forever for a reply.
+  FlView* view = fl_plugin_registrar_get_view(registrar);
+  if (view != nullptr) {
+    g_signal_connect_object(
+        view, "destroy", G_CALLBACK(+[](GtkWidget*, gpointer data) {
+          auto* self = (WindowChannelPlugin*)data;
+          window_channel_plugin_unregister_all(self);
+          FlMethodChannel* channel = self->channel;
+          self->channel = nullptr;
+          // drops the handler's reference, which may finalize the plugin
+          fl_method_channel_set_method_call_handler(channel, nullptr, nullptr,
+                                                    nullptr);
+          g_object_unref(channel);
+        }),
+        plugin, (GConnectFlags)0);
+  } else {
+    // a headless engine has no view to follow, so its plugin is kept
+    g_object_ref(plugin);
+  }
 }
