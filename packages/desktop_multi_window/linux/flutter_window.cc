@@ -31,6 +31,21 @@ void FlutterWindow::Hide() {
   }
 }
 
+void FlutterWindow::Close() {
+  if (!window_) {
+    return;
+  }
+  // The call may come from this window's own engine, which has to answer it
+  // before the window and its engine are destroyed.
+  g_idle_add_full(
+      G_PRIORITY_DEFAULT_IDLE,
+      [](gpointer window) -> gboolean {
+        gtk_widget_destroy(GTK_WIDGET(window));
+        return G_SOURCE_REMOVE;
+      },
+      g_object_ref(window_), g_object_unref);
+}
+
 void FlutterWindow::HandleWindowMethod(const gchar* method,
                                        FlValue* arguments,
                                        FlMethodCall* method_call) {
@@ -41,6 +56,9 @@ void FlutterWindow::HandleWindowMethod(const gchar* method,
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else if (strcmp(method, "window_hide") == 0) {
     Hide();
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (strcmp(method, "window_close") == 0) {
+    Close();
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else {
     g_autofree gchar* error_msg = g_strdup_printf("unknown method: %s", method);

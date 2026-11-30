@@ -106,6 +106,12 @@ class FlutterWindow: NSObject {
         case "window_hide":
             window.orderOut(nil)
             result(nil)
+        case "window_close":
+            result(nil)
+            // After answering, so that a window closing itself gets the reply.
+            DispatchQueue.main.async { [window] in
+                window.close()
+            }
         default:
             result(FlutterError(code: "-1", message: "unknown method \(method)", details: nil))
         }

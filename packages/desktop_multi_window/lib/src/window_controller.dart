@@ -84,6 +84,10 @@ class WindowController {
 
   Future<void> hide() => _callWindowMethod('window_hide', {});
 
+  /// Closes the window and shuts down its engine. A window may close itself:
+  /// the call completes before the window goes away.
+  Future<void> close() => _callWindowMethod('window_close', {});
+
   @optionalTypeArgs
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) =>
       _windowChannel.invokeMethod<T>(method, arguments);

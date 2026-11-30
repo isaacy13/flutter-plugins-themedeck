@@ -51,6 +51,12 @@ class FlutterWindowWrapper {
         ::ShowWindow(hwnd_, SW_HIDE);
       }
       result->Success();
+    } else if (method == "window_close") {
+      // Posted, so that a window closing itself answers the call first.
+      if (hwnd_) {
+        ::PostMessage(hwnd_, WM_CLOSE, 0, 0);
+      }
+      result->Success();
     } else {
       result->Error("-1", "unknown method: " + method);
     }
