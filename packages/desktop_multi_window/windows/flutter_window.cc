@@ -158,10 +158,18 @@ LRESULT FlutterWindow::MessageHandler(HWND hwnd, UINT message, WPARAM wparam, LP
 
   switch (message) {
     case WM_FONTCHANGE: {
-      flutter_controller_->engine()->ReloadSystemFonts();
+      if (flutter_controller_) {
+        flutter_controller_->engine()->ReloadSystemFonts();
+      }
       break;
     }
     case WM_DESTROY: {
+      // OnWindowDestroy deletes this object, but the window still receives
+      // messages (WM_NCDESTROY, and any sent while the engine shuts down), so
+      // they must stop reaching it first. The window is already being
+      // destroyed, so Destroy() mustn't destroy it again.
+      SetWindowLongPtr(hwnd, GWLP_USERDATA, 0);
+      window_handle_ = nullptr;
       Destroy();
       if (!destroyed_) {
         destroyed_ = true;
