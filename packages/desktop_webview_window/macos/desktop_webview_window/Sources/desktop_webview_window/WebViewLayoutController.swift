@@ -151,7 +151,13 @@ class WebViewLayoutController: NSViewController {
 
   func load(url: URL, decide: Bool) {
     skipNextDecision = !decide
-    webView.load(URLRequest(url: url))
+    if url.isFileURL {
+      // WebKit reads only the local files it was granted, so let the page
+      // load what sits next to it, such as a video's subtitles or posters.
+      webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+    } else {
+      webView.load(URLRequest(url: url))
+    }
   }
 
   func evaluate(_ script: String, completion: @escaping (Any?, Error?) -> Void) {
