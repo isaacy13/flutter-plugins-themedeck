@@ -2,11 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:audio_session/audio_session.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:ogg_opus_player/ogg_opus_player.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 late AudioSession session;
 
@@ -35,8 +36,7 @@ Future<void> main() async {
 }
 
 class _PlayAssetExample extends StatefulWidget {
-  const _PlayAssetExample({Key? key, required this.directory})
-      : super(key: key);
+  const _PlayAssetExample({required this.directory});
   final String directory;
 
   @override
@@ -90,7 +90,7 @@ class _PlayAssetExampleState extends State<_PlayAssetExample> {
 }
 
 class _OpusOggPlayerWidget extends StatefulWidget {
-  const _OpusOggPlayerWidget({Key? key, required this.path}) : super(key: key);
+  const _OpusOggPlayerWidget({super.key, required this.path});
 
   final String path;
 
@@ -195,10 +195,7 @@ class _OpusOggPlayerWidgetState extends State<_OpusOggPlayerWidget> {
 }
 
 class _RecorderExample extends StatefulWidget {
-  const _RecorderExample({
-    Key? key,
-    required this.dir,
-  }) : super(key: key);
+  const _RecorderExample({required this.dir});
 
   final String dir;
 
@@ -210,6 +207,9 @@ class _RecorderExampleState extends State<_RecorderExample> {
   late String _recordedPath;
 
   OggOpusRecorder? _recorder;
+  StreamSubscription<OggOpusTranscription>? _transcriptionSubscription;
+  String _transcriptionText = '';
+  bool _isTranscribingFile = false;
 
   @override
   void initState() {
@@ -217,8 +217,31 @@ class _RecorderExampleState extends State<_RecorderExample> {
     _recordedPath = p.join(widget.dir, 'test_recorded.ogg');
   }
 
+  Future<bool> _requestMicrophonePermission() async {
+    if (Platform.isAndroid || Platform.isIOS || Platform.isWindows) {
+      final status = await Permission.microphone.request();
+      return status.isGranted;
+    }
+    return true;
+  }
+
+  Future<bool> _canUseSpeechRecognition() async {
+    if (!(Platform.isIOS || Platform.isMacOS)) {
+      return false;
+    }
+    try {
+      final status = await OggOpusSpeechRecognizer.authorizationStatus();
+      return status == OggOpusSpeechAuthorizationStatus.authorized;
+    } catch (error) {
+      debugPrint('speech recognition authorization status failed: $error');
+      return false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final systemLocale = WidgetsBinding.instance.platformDispatcher.locale;
+    final systemLocaleIdentifier = systemLocale.toLanguageTag();
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -226,6 +249,32 @@ class _RecorderExampleState extends State<_RecorderExample> {
         if (_recorder == null)
           IconButton(
             onPressed: () async {
+              final isGranted = await _requestMicrophonePermission();
+              if (!isGranted) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('need microphone permission')),
+                  );
+                }
+                return;
+              }
+              try {
+                final instance = await AudioSession.instance;
+                await instance.configure(
+                  const AudioSessionConfiguration(
+                    avAudioSessionCategory:
+                        AVAudioSessionCategory.playAndRecord,
+                    avAudioSessionMode: AVAudioSessionMode.spokenAudio,
+                  ),
+                );
+                await instance.setActive(true);
+              } catch (error, stacktrace) {
+                debugPrint(
+                    'AudioSession activeRecord error: $error $stacktrace');
+              }
+
+              final enableTranscription = await _canUseSpeechRecognition();
+
               final file = File(_recordedPath);
               if (file.existsSync()) {
                 File(_recordedPath).deleteSync();
@@ -238,37 +287,107 @@ class _RecorderExampleState extends State<_RecorderExample> {
                 avAudioSessionMode: AVAudioSessionMode.spokenAudio,
               ));
               await session.setActive(true);
-              final recorder = OggOpusRecorder(_recordedPath);
+              final recorder = OggOpusRecorder(
+                _recordedPath,
+                enableTranscription: enableTranscription,
+                transcriptionLocaleIdentifier: systemLocaleIdentifier,
+              );
+              _transcriptionSubscription =
+                  recorder.transcriptions.listen((transcription) {
+                setState(() {
+                  _transcriptionText = transcription.text;
+                });
+              }, onError: (Object error) {
+                debugPrint('transcription error: $error');
+              });
               recorder.start();
               setState(() {
                 _recorder = recorder;
+                _transcriptionText = '';
               });
             },
             icon: const Icon(Icons.keyboard_voice_outlined),
           )
         else
-          IconButton(
-            onPressed: () async {
-              await _recorder?.stop();
-              debugPrint('recording stopped');
-              debugPrint('duration: ${await _recorder?.duration()}');
-              debugPrint('waveform: ${await _recorder?.getWaveformData()}');
-              _recorder?.dispose();
-              setState(() {
-                _recorder = null;
-                session.setActive(
-                  false,
-                  avAudioSessionSetActiveOptions:
-                      AVAudioSessionSetActiveOptions.notifyOthersOnDeactivation,
-                );
-              });
-            },
-            icon: const Icon(Icons.stop),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator.adaptive(),
+              ),
+              IconButton(
+                onPressed: () async {
+                  await _recorder?.stop();
+                  await _transcriptionSubscription?.cancel();
+                  _transcriptionSubscription = null;
+                  debugPrint('recording stopped');
+                  debugPrint('duration: ${await _recorder?.duration()}');
+                  debugPrint('waveform: ${await _recorder?.getWaveformData()}');
+                  _recorder?.dispose();
+                  setState(() {
+                    _recorder = null;
+                    session.setActive(
+                      false,
+                      avAudioSessionSetActiveOptions:
+                          AVAudioSessionSetActiveOptions
+                              .notifyOthersOnDeactivation,
+                    );
+                  });
+                },
+                icon: const Icon(Icons.stop),
+              ),
+            ],
           ),
         const SizedBox(height: 8),
         if (_recorder == null && File(_recordedPath).existsSync())
           _OpusOggPlayerWidget(path: _recordedPath),
+        if (_recorder == null &&
+            File(_recordedPath).existsSync() &&
+            (Platform.isIOS || Platform.isMacOS))
+          IconButton(
+            onPressed: _isTranscribingFile
+                ? null
+                : () async {
+                    setState(() {
+                      _isTranscribingFile = true;
+                    });
+                    try {
+                      await OggOpusSpeechRecognizer.requestAuthorization();
+                      final transcription =
+                          await OggOpusSpeechRecognizer.transcribeFile(
+                        _recordedPath,
+                        localeIdentifier: systemLocaleIdentifier,
+                      );
+                      setState(() {
+                        _transcriptionText = transcription.text;
+                      });
+                    } finally {
+                      if (mounted) {
+                        setState(() {
+                          _isTranscribingFile = false;
+                        });
+                      }
+                    }
+                  },
+            icon: _isTranscribingFile
+                ? const SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator.adaptive(),
+                  )
+                : const Icon(Icons.text_fields),
+          ),
+        if (_transcriptionText.isNotEmpty) Text(_transcriptionText),
       ],
     );
+  }
+
+  @override
+  void dispose() {
+    _transcriptionSubscription?.cancel();
+    _recorder?.dispose();
+    super.dispose();
   }
 }

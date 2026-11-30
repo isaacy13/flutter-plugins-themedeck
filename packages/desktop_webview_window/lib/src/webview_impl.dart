@@ -2,301 +2,275 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:desktop_webview_window/src/cookie.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 
+import 'js_bridge.dart';
+import 'native_transport.dart';
 import 'webview.dart';
 
 class WebviewImpl extends Webview {
-  final int viewId;
+  WebviewImpl(
+    this.id, {
+    required int windowHandle,
+    this.bridgeToken = '',
+    NativeTransport? transport,
+  })  : _windowHandle = windowHandle,
+        _transport = transport ?? NativeTransport.instance;
 
-  final MethodChannel channel;
+  @override
+  final int id;
 
-  final Map<String, JavaScriptMessageHandler> _javaScriptMessageHandlers = {};
+  final NativeTransport _transport;
+
+  /// Prefix of messages from this browser's JavaScript bridge.
+  final String bridgeToken;
+
+  final Map<String, JavaScriptMessageListener> _javaScriptHandlers = {};
 
   bool _closed = false;
-
-  // set as soon as close() is called; the native side only reports
-  // onWindowClose later, and calls in between hit a removed window
-  bool _closeRequested = false;
+  bool _closing = false;
 
   PromptHandler? _promptHandler;
 
   final _closeCompleter = Completer<void>();
 
-  OnHistoryChangedCallback? _onHistoryChanged;
+  OnUrlRequestCallback? _onUrlRequestCallback;
 
-  final ValueNotifier<bool> _isNaivgating = ValueNotifier<bool>(false);
+  final _navigation = ValueNotifier(const WebviewNavigationState());
 
-  final Set<OnUrlRequestCallback> _onUrlRequestCallbacks = {};
+  final _loadErrors = StreamController<WebviewLoadError>.broadcast(sync: true);
 
-  final Set<OnWebMessageReceivedCallback> _onWebMessageReceivedCallbacks = {};
+  final int _windowHandle;
 
-  WebviewImpl(this.viewId, this.channel);
+  @override
+  ValueListenable<WebviewNavigationState> get navigationState => _navigation;
+
+  @override
+  Stream<WebviewLoadError> get onLoadError => _loadErrors.stream;
+
+  bool get isClosed => _closed;
+
+  @override
+  Future<void> setBrightness(Brightness? brightness) async {
+    if (!(Platform.isMacOS || Platform.isWindows)) {
+      throw UnsupportedError('setBrightness is supported on macOS and Windows');
+    }
+    if (_closed || _closing) return;
+    await _invoke('setBrightness', {'brightness': brightness?.index ?? -1});
+  }
 
   @override
   Future<void> get onClose => _closeCompleter.future;
 
+  @override
+  int get nativeWindowHandle => _closed ? 0 : _windowHandle;
+
   void onClosed() {
+    if (_closed) return;
     _closed = true;
-    if (!_closeCompleter.isCompleted) {
-      _closeCompleter.complete();
+    _closing = true;
+    _javaScriptHandlers.clear();
+    _onUrlRequestCallback = null;
+    _promptHandler = null;
+    if (_navigation.value.isLoading) {
+      _navigation.value = WebviewNavigationState(
+        canGoBack: _navigation.value.canGoBack,
+        canGoForward: _navigation.value.canGoForward,
+        url: _navigation.value.url,
+        title: _navigation.value.title,
+      );
     }
+    _closeCompleter.complete();
+    _loadErrors.close();
   }
 
-  static final _windowGoneMessage = RegExp(r'can not (find|found) webview');
+  void onLoadFailed(String url, String kind, String description) {
+    if (_closed) return;
+    _loadErrors.add(WebviewLoadError(
+      url: url,
+      kind: WebviewLoadErrorKind.values.asNameMap()[kind] ??
+          WebviewLoadErrorKind.other,
+      description: description,
+    ));
+  }
 
-  static bool isWindowGoneError(Object error) =>
-      error is PlatformException &&
-      error.code == '0' &&
-      _windowGoneMessage.hasMatch(error.message ?? '');
+  /// [source] is the URL or origin of the sending document, as reported by
+  /// native code.
+  void onJavaScriptMessage(String raw, String? source) {
+    if (_closed) return;
+    final message = decodeJavaScriptMessage(raw, bridgeToken);
+    if (message == null) return;
+    final handler = _javaScriptHandlers[message.name];
+    if (handler == null) return;
+    final origin = javaScriptMessageOrigin(source);
+    handler(JavaScriptMessage(
+      data: message.data,
+      origin: origin,
+      url: javaScriptMessageUrl(message.url, origin),
+    ));
+  }
 
-  /// Calls [method] on this webview. Once the window is closed (or closing)
-  /// calls are no-ops returning null instead of throwing
-  /// "can not find webview window for id" from an unawaited future.
-  Future<T?> _invoke<T>(String method, Map<String, dynamic> arguments) async {
-    if (_closed || _closeRequested) {
-      return null;
-    }
+  String onPrompt(String prompt, String defaultText) =>
+      _promptHandler?.call(prompt, defaultText) ?? defaultText;
+
+  void onNavigationStateChanged({
+    required bool canGoBack,
+    required bool canGoForward,
+    required bool isLoading,
+    String? url,
+    String? title,
+  }) {
+    if (_closed) return;
+    _navigation.value = WebviewNavigationState(
+      canGoBack: canGoBack,
+      canGoForward: canGoForward,
+      isLoading: isLoading,
+      url: url,
+      title: title,
+    );
+  }
+
+  /// Native code waits for the result before navigating.
+  bool decideNavigation(String url) {
+    final callback = _onUrlRequestCallback;
+    if (_closed || callback == null) return true;
     try {
-      return await channel.invokeMethod<T>(method, {
-        "viewId": viewId,
-        ...arguments,
-      });
-    } on PlatformException catch (e) {
-      if (!isWindowGoneError(e)) {
-        rethrow;
-      }
-      return null;
+      return callback(url);
+    } catch (error, stack) {
+      FlutterError.reportError(FlutterErrorDetails(
+        exception: error,
+        stack: stack,
+        library: 'desktop_webview_window',
+        context: ErrorDescription('deciding a navigation'),
+      ));
+      return true;
     }
   }
 
-  void onJavaScriptMessage(String name, dynamic body) {
-    assert(!_closed);
-    final handler = _javaScriptMessageHandlers[name];
-    assert(handler != null, "handler $name is not registed.");
-    handler?.call(name, body);
-  }
-
-  String onRunJavaScriptTextInputPanelWithPrompt(
-      String prompt, String defaultText) {
-    assert(!_closed);
-    return _promptHandler?.call(prompt, defaultText) ?? defaultText;
-  }
-
-  void onHistoryChanged(bool canGoBack, bool canGoForward) {
-    assert(!_closed);
-    _onHistoryChanged?.call(canGoBack, canGoForward);
-  }
-
-  void onNavigationStarted() {
-    _isNaivgating.value = true;
-  }
-
-  void notifyUrlChanged(String url) {
-    for (final callback in _onUrlRequestCallbacks) {
-      callback(url);
-    }
-  }
-
-  void notifyWebMessageReceived(String message) {
-    for (final callback in _onWebMessageReceivedCallbacks) {
-      callback(message);
-    }
-  }
-
-  void onNavigationCompleted() {
-    _isNaivgating.value = false;
-  }
-
-  @override
-  ValueListenable<bool> get isNavigating => _isNaivgating;
-
-  @override
-  void registerJavaScriptMessageHandler(
-      String name, JavaScriptMessageHandler handler) {
-    if (!(Platform.isMacOS || Platform.isLinux)) {
-      return;
-    }
-    assert(!_closed);
+  Future<T?> _invoke<T>(String method, [Map<String, Object?>? arguments]) {
     if (_closed) {
-      return;
+      return Future.error(StateError('Browser $id has been closed'));
     }
-    assert(name.isNotEmpty);
-    assert(!_javaScriptMessageHandlers.containsKey(name));
-    _javaScriptMessageHandlers[name] = handler;
-    _invoke("registerJavaScripInterface", {
-      "name": name,
-    });
+    return _transport.invoke<T>(method, {'viewId': id, ...?arguments});
   }
 
   @override
-  void unregisterJavaScriptMessageHandler(String name) {
-    if (!(Platform.isMacOS || Platform.isLinux)) {
-      return;
-    }
-    if (_closed) {
-      return;
-    }
-    _invoke("unregisterJavaScripInterface", {
-      "name": name,
+  void addJavaScriptHandler(String name, JavaScriptMessageHandler handler) {
+    addJavaScriptMessageHandler(
+        name, (message) => handler(message.data, message.origin));
+  }
+
+  @override
+  void addJavaScriptMessageHandler(
+      String name, JavaScriptMessageListener handler) {
+    if (_closed) throw StateError('Browser $id has been closed');
+    _javaScriptHandlers[name] = handler;
+  }
+
+  @override
+  void removeJavaScriptHandler(String name) {
+    _javaScriptHandlers.remove(name);
+  }
+
+  @override
+  Future<void> postMessage(String name, Object? data, {String? targetOrigin}) {
+    final target = javaScriptTargetOrigin(targetOrigin);
+    final message = encodeJavaScriptMessage(name, data, targetOrigin: target);
+    return _invoke('postJavaScriptMessage', {
+      'message': message,
+      'script': javaScriptDispatchScript(message),
+      // Windows posts other messages as web messages, which page scripts can
+      // read from chrome.webview before the bridge checks the target.
+      'targeted': target != null,
     });
   }
 
   @override
   void setPromptHandler(PromptHandler? handler) {
     if (!Platform.isMacOS) {
-      return;
+      throw UnsupportedError('setPromptHandler is supported on macOS only');
     }
     _promptHandler = handler;
   }
 
   @override
-  void launch(String url) async {
-    await _invoke("launch", {
-      "url": url,
-    });
-  }
+  Future<void> launch(String url, {bool triggerOnUrlRequestEvent = true}) =>
+      _invoke('launch', {
+        'url': url,
+        'triggerOnUrlRequestEvent': triggerOnUrlRequestEvent,
+      });
 
   @override
-  void setBrightness(Brightness? brightness) {
-    /// -1 : system default
-    /// 0 : dark
-    /// 1 : light
-    if (!Platform.isMacOS) {
-      return;
+  Future<void> addScriptToExecuteOnDocumentCreated(String javaScript) {
+    if (javaScript.trim().isEmpty) {
+      throw ArgumentError.value(javaScript, 'javaScript', 'Must not be empty');
     }
-    _invoke("setBrightness", {
-      "brightness": brightness?.index ?? -1,
-    });
+    return _invoke(
+        'addScriptToExecuteOnDocumentCreated', {'javaScript': javaScript});
   }
 
   @override
-  void addScriptToExecuteOnDocumentCreated(String javaScript) {
-    if (!(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
-      return;
-    }
-    assert(javaScript.trim().isNotEmpty);
-    _invoke("addScriptToExecuteOnDocumentCreated", {
-      "javaScript": javaScript,
-    });
-  }
+  Future<void> setApplicationNameForUserAgent(String applicationName) =>
+      _invoke('setApplicationNameForUserAgent',
+          {'applicationName': applicationName});
 
   @override
-  Future<void> setApplicationNameForUserAgent(String applicationName) async {
-    if (!(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
-      return;
-    }
-    await _invoke("setApplicationNameForUserAgent", {
-      "applicationName": applicationName,
-    });
-  }
+  Future<void> back() => _invoke('back');
 
   @override
-  Future<void> forward() {
-    return _invoke("forward", {});
-  }
+  Future<void> forward() => _invoke('forward');
 
   @override
-  Future<void> setWebviewWindowVisibility(bool visible) {
-    return _invoke("setWebviewWindowVisibility", {
-      "visible": visible,
-    });
-  }
+  Future<void> reload() => _invoke('reload');
 
   @override
-  Future<void> moveWebviewWindow(int left, int top, int width, int height) {
-    return _invoke("moveWebviewWindow", {
-      "left": left,
-      "top": top,
-      "width": width,
-      "height": height,
-    });
-  }
-
-  @override
-  Future<void> bringToForeground({bool maximized = false}) {
-    return _invoke("bringToForeground", {
-      "maximized": maximized,
-    });
-  }
-
-  @override
-  Future<void> back() {
-    return _invoke("back", {});
-  }
-
-  @override
-  Future<void> reload() {
-    return _invoke("reload", {});
-  }
-
-  @override
-  Future<void> stop() {
-    return _invoke("stop", {});
-  }
+  Future<void> stop() => _invoke('stop');
 
   @override
   Future<void> openDevToolsWindow() {
-    return _invoke('openDevToolsWindow', {});
-  }
-
-  @override
-  void setOnHistoryChangedCallback(OnHistoryChangedCallback? callback) {
-    _onHistoryChanged = callback;
-  }
-
-  @override
-  void addOnUrlRequestCallback(OnUrlRequestCallback callback) {
-    _onUrlRequestCallbacks.add(callback);
-  }
-
-  @override
-  void removeOnUrlRequestCallback(OnUrlRequestCallback callback) {
-    _onUrlRequestCallbacks.remove(callback);
-  }
-
-  @override
-  void addOnWebMessageReceivedCallback(OnWebMessageReceivedCallback callback) {
-    _onWebMessageReceivedCallbacks.add(callback);
-  }
-
-  @override
-  void removeOnWebMessageReceivedCallback(OnWebMessageReceivedCallback callback) {
-    _onWebMessageReceivedCallbacks.remove(callback);
-  }
-
-  @override
-  void close() {
-    if (_closed || _closeRequested) {
-      return;
+    if (Platform.isMacOS) {
+      throw UnsupportedError(
+          'macOS has no public API to open Web Inspector. Debug builds enable '
+          'it from Safari\'s Develop menu.');
     }
-    _invoke("close", {});
-    _closeRequested = true;
+    return _invoke('openDevToolsWindow');
   }
 
   @override
-  Future<String?> evaluateJavaScript(String javaScript) async {
-    final dynamic result = await _invoke("evaluateJavaScript", {
-      "javaScriptString": javaScript,
-    });
-    if (result is String || result == null) {
-      return result;
+  Future<void> setOnUrlRequestCallback(OnUrlRequestCallback? callback) async {
+    if (_closed) return;
+    final enabled = _onUrlRequestCallback != null;
+    _onUrlRequestCallback = callback;
+    if (enabled == (callback != null)) return;
+    await _invoke('setUrlRequestEnabled', {'enabled': callback != null});
+  }
+
+  @override
+  Future<void> close() async {
+    if (_closed || _closing) return;
+    _closing = true;
+    try {
+      await _transport.invoke('close', {'viewId': id});
+    } catch (_) {
+      _closing = false;
+      rethrow;
     }
-    return json.encode(result);
   }
 
   @override
-  Future<void> postWebMessageAsString(String webMessage) async {
-    return _invoke("postWebMessageAsString", {
-      "webMessage": webMessage,
-    });
+  Future<Object?> evaluateJavaScript(String javaScript) async {
+    final result = await _invoke<String>(
+        'evaluateJavaScript', {'javaScriptString': javaScript});
+    return result == null ? null : jsonDecode(result);
   }
 
   @override
-  Future<void> postWebMessageAsJson(String webMessage) async {
-    return _invoke("postWebMessageAsJson", {
-      "webMessage": webMessage,
-    });
+  Future<List<WebviewCookie>> getAllCookies() async {
+    final result = await _invoke<List<Object?>>('getAllCookies');
+    return [
+      for (final cookie in result ?? const [])
+        WebviewCookie.fromJson((cookie as Map).cast<String, dynamic>()),
+    ];
   }
 }

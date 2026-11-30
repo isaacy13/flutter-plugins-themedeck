@@ -1,3 +1,22 @@
+## 0.2.0
+
+**BREAKING CHANGE**
+
+* require Flutter 3.7.0 or later.
+* support Swift Package Manager on iOS and macOS using shared Darwin sources [#487](https://github.com/MixinNetwork/flutter-plugins/pull/487)
+  by [lockieRichter](https://github.com/lockieRichter)
+
+## 0.1.3
+* support android 15 16k page size
+
+## 0.1.2
+
+* export native c header file
+
+## 0.1.1
+
+* add android support.
+
 ## 0.1.0
 
 * refactor implementation to c++, works on Windows/Linux/macOS/iOS.

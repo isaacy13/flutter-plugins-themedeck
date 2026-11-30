@@ -2,215 +2,285 @@
 
 #include <flutter_linux/flutter_linux.h>
 #include <gtk/gtk.h>
-
-#include <memory>
-#include <cstring>
-#include <map>
-
 #include <webkit2/webkit2.h>
 
+#include <cstring>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
 #include "webview_window.h"
-#include "message_channel_plugin.h"
 
-namespace {
-
-int64_t next_window_id_ = 0;
-
-FlValue *lookup(FlValue *args, const char *key) {
-  return fl_value_lookup_string(args, key);
-}
-
-int64_t lookup_int(FlValue *args, const char *key, int64_t fallback) {
-  auto *value = lookup(args, key);
-  if (!value || fl_value_get_type(value) != FL_VALUE_TYPE_INT) {
-    return fallback;
-  }
-  return fl_value_get_int(value);
-}
-
-bool lookup_bool(FlValue *args, const char *key, bool fallback) {
-  auto *value = lookup(args, key);
-  if (!value || fl_value_get_type(value) != FL_VALUE_TYPE_BOOL) {
-    return fallback;
-  }
-  return fl_value_get_bool(value);
-}
-
-const char *lookup_string(FlValue *args, const char *key, const char *fallback) {
-  auto *value = lookup(args, key);
-  if (!value || fl_value_get_type(value) != FL_VALUE_TYPE_STRING) {
-    return fallback;
-  }
-  return fl_value_get_string(value);
-}
-
-}
-
-#define WEBVIEW_WINDOW_PLUGIN(obj) \
+#define WEBVIEW_WINDOW_PLUGIN(obj)                                     \
   (G_TYPE_CHECK_INSTANCE_CAST((obj), webview_window_plugin_get_type(), \
                               WebviewWindowPlugin))
 
 struct _WebviewWindowPlugin {
   GObject parent_instance;
-  FlMethodChannel *method_channel;
+  // Weak: the channel owns this plugin through its handler.
+  FlMethodChannel *channel;
   std::map<int64_t, std::unique_ptr<WebviewWindow>> *windows;
 };
 
 G_DEFINE_TYPE(WebviewWindowPlugin, webview_window_plugin, g_object_get_type())
 
-// Resolves the "viewId" argument of a method call to its window, responding
-// with an error (and returning nullptr) when it can't.
-static WebviewWindow *webview_window_plugin_get_window(
-    WebviewWindowPlugin *self,
-    FlMethodCall *method_call) {
-  auto *args = fl_method_call_get_args(method_call);
-  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
-    fl_method_call_respond_error(method_call, "0", "args is not map", nullptr, nullptr);
-    return nullptr;
-  }
-  auto window_id = lookup_int(args, "viewId", -1);
-  auto it = self->windows->find(window_id);
-  if (it == self->windows->end()) {
-    fl_method_call_respond_error(method_call, "0", "can not found webview for viewId", nullptr, nullptr);
-    return nullptr;
-  }
-  return it->second.get();
+namespace {
+
+constexpr char kChannel[] = "desktop_webview_window";
+
+FlValue *Lookup(FlValue *args, const char *key) {
+  return args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP
+             ? fl_value_lookup_string(args, key)
+             : nullptr;
 }
 
-// Called when a method call is received from Flutter.
-static void webview_window_plugin_handle_method_call(
-    WebviewWindowPlugin *self,
-    FlMethodCall *method_call) {
+const char *String(FlValue *args, const char *key) {
+  auto *value = Lookup(args, key);
+  return value != nullptr && fl_value_get_type(value) == FL_VALUE_TYPE_STRING
+             ? fl_value_get_string(value)
+             : nullptr;
+}
 
-  const gchar *method = fl_method_call_get_name(method_call);
-  auto *args = fl_method_call_get_args(method_call);
+int64_t Int(FlValue *args, const char *key, int64_t fallback) {
+  auto *value = Lookup(args, key);
+  return value != nullptr && fl_value_get_type(value) == FL_VALUE_TYPE_INT
+             ? fl_value_get_int(value)
+             : fallback;
+}
 
+bool Bool(FlValue *args, const char *key, bool fallback) {
+  auto *value = Lookup(args, key);
+  return value != nullptr && fl_value_get_type(value) == FL_VALUE_TYPE_BOOL
+             ? fl_value_get_bool(value)
+             : fallback;
+}
+
+void Success(FlMethodCall *call, FlValue *value = nullptr) {
+  fl_method_call_respond_success(call, value, nullptr);
+}
+
+void Error(FlMethodCall *call, const char *code, const char *message) {
+  fl_method_call_respond_error(call, code, message, nullptr, nullptr);
+}
+
+// Applies Dart's reply to a navigation WebKit is waiting on. Anything but an
+// explicit false allows it.
+void on_navigation_decided(GObject *object, GAsyncResult *result,
+                           gpointer user_data) {
+  g_autoptr(WebKitPolicyDecision) decision = WEBKIT_POLICY_DECISION(user_data);
+  g_autoptr(GError) error = nullptr;
+  g_autoptr(FlMethodResponse) response = fl_method_channel_invoke_method_finish(
+      FL_METHOD_CHANNEL(object), result, &error);
+  FlValue *value = response != nullptr && FL_IS_METHOD_SUCCESS_RESPONSE(response)
+                       ? fl_method_success_response_get_result(
+                             FL_METHOD_SUCCESS_RESPONSE(response))
+                       : nullptr;
+  if (value != nullptr && fl_value_get_type(value) == FL_VALUE_TYPE_BOOL &&
+      !fl_value_get_bool(value)) {
+    webkit_policy_decision_ignore(decision);
+  } else {
+    webkit_policy_decision_use(decision);
+  }
+}
+
+void create_window(WebviewWindowPlugin *self, FlMethodCall *call) {
+  FlValue *args = fl_method_call_get_args(call);
+  WebviewWindow::Options options;
+  const char *title = String(args, "title");
+  options.title = title ? title : "";
+  options.width = static_cast<int>(Int(args, "windowWidth", 1280));
+  options.height = static_cast<int>(Int(args, "windowHeight", 720));
+  options.x = static_cast<int>(Int(args, "windowPosX", 0));
+  options.y = static_cast<int>(Int(args, "windowPosY", 0));
+  options.use_position = Bool(args, "useWindowPositionAndSize", false);
+  options.open_maximized = Bool(args, "openMaximized", false);
+  options.open_hidden = Bool(args, "openHidden", false);
+  options.title_bar = static_cast<uint32_t>(Int(args, "titleBar", 0xF));
+  if (const char *arguments = String(args, "composerArguments")) {
+    options.has_composer_arguments = true;
+    options.composer_arguments = arguments;
+  }
+  const char *bridge = String(args, "javaScriptBridge");
+  options.javascript_bridge = bridge ? bridge : "";
+
+  const auto window_id = dww::NextBrowserId();
+  auto *windows = self->windows;
+  auto owned = std::make_unique<WebviewWindow>(
+      [self](const char *method, FlValue *args) {
+        if (self->channel == nullptr) return;
+        fl_method_channel_invoke_method(self->channel, method, args, nullptr,
+                                        nullptr, nullptr);
+      },
+      [self, window_id](const char *url, WebKitPolicyDecision *decision) {
+        if (self->channel == nullptr) {
+          webkit_policy_decision_use(decision);
+          return;
+        }
+        g_autoptr(FlValue) args = fl_value_new_map();
+        fl_value_set_string_take(args, "id", fl_value_new_int(window_id));
+        fl_value_set_string_take(args, "url", fl_value_new_string(url));
+        fl_method_channel_invoke_method(self->channel, "onUrlRequest", args,
+                                        nullptr,
+                                        on_navigation_decided,
+                                        g_object_ref(decision));
+      },
+      window_id, [windows, window_id]() { windows->erase(window_id); },
+      options);
+  auto *window = owned.get();
+  windows->insert({window_id, std::move(owned)});
+  window->Start(options);
+
+  g_autoptr(FlValue) result = fl_value_new_map();
+  fl_value_set_string_take(result, "id", fl_value_new_int(window_id));
+  if (window->IsClosing()) {
+    // Closed from a composer callback: tear down before replying, so Dart
+    // receives a browser that has already closed.
+    window->DestroyNow();
+    fl_value_set_string_take(result, "closed", fl_value_new_bool(true));
+    fl_value_set_string_take(result, "windowHandle", fl_value_new_int(0));
+  } else {
+    fl_value_set_string_take(
+        result, "windowHandle",
+        fl_value_new_int(reinterpret_cast<intptr_t>(window->NativeWindow())));
+  }
+  Success(call, result);
+}
+
+void clear_all(WebviewWindowPlugin *self, FlMethodCall *call) {
+  // Closing destroys each window synchronously and erases its map entry.
+  // Iterate a snapshot, not an iterator invalidated by that callback.
+  std::vector<int64_t> ids;
+  for (const auto &item : *self->windows) ids.push_back(item.first);
+  for (int64_t id : ids) {
+    auto found = self->windows->find(id);
+    if (found != self->windows->end()) found->second->Close();
+  }
+  // Clearing without any web view crashes some WebKit builds, so create a
+  // temporary one to own the data manager.
+  g_autoptr(WebKitWebView) web_view = WEBKIT_WEB_VIEW(webkit_web_view_new());
+  g_object_ref_sink(web_view);
+  auto *context = webkit_web_view_get_context(web_view);
+  webkit_website_data_manager_clear(
+      webkit_web_context_get_website_data_manager(context),
+      WEBKIT_WEBSITE_DATA_ALL, 0, nullptr, nullptr, nullptr);
+  Success(call);
+}
+
+void handle_call(WebviewWindowPlugin *self, FlMethodCall *call) {
+  if (self->windows == nullptr) {
+    Error(call, "engine_detached", "The plugin was detached");
+    return;
+  }
+  const char *method = fl_method_call_get_name(call);
+  FlValue *args = fl_method_call_get_args(call);
+  if (strcmp(method, "isWebviewAvailable") == 0) {
+    g_autoptr(FlValue) result = fl_value_new_bool(TRUE);
+    Success(call, result);
+    return;
+  }
   if (strcmp(method, "create") == 0) {
-    if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
-      fl_method_call_respond_error(method_call, "0", "create args is not map", nullptr, nullptr);
+    create_window(self, call);
+    return;
+  }
+  if (strcmp(method, "clearAll") == 0) {
+    clear_all(self, call);
+    return;
+  }
+
+  const int64_t window_id = Int(args, "viewId", -1);
+  auto found = self->windows->find(window_id);
+  if (strcmp(method, "close") == 0) {
+    // A duplicated or delayed close is already satisfied.
+    if (found != self->windows->end()) found->second->Close();
+    Success(call);
+    return;
+  }
+  if (found == self->windows->end()) {
+    const std::string message =
+        "No open browser with id " + std::to_string(window_id);
+    Error(call, "browser_closed", message.c_str());
+    return;
+  }
+  WebviewWindow *window = found->second.get();
+  if (strcmp(method, "launch") == 0) {
+    const char *url = String(args, "url");
+    if (url == nullptr) {
+      Error(call, "invalid_argument", "url is required");
       return;
     }
-    WebviewWindowConfiguration configuration;
-    configuration.title = lookup_string(args, "title", "");
-    configuration.width = static_cast<int>(lookup_int(args, "windowWidth", 1280));
-    configuration.height = static_cast<int>(lookup_int(args, "windowHeight", 720));
-    configuration.pos_x = static_cast<int>(lookup_int(args, "windowPosX", 0));
-    configuration.pos_y = static_cast<int>(lookup_int(args, "windowPosY", 0));
-    configuration.show_title_bar = lookup_bool(args, "showTitleBar", true);
-    configuration.title_bar_height = static_cast<int>(lookup_int(args, "titleBarHeight", 40));
-    configuration.use_window_position_and_size = lookup_bool(args, "useWindowPositionAndSize", false);
-    configuration.open_maximized = lookup_bool(args, "openMaximized", false);
-
-    auto window_id = next_window_id_;
-    g_object_ref(self);
-    auto webview = std::make_unique<WebviewWindow>(
-        self->method_channel, window_id,
-        [self, window_id]() {
-          self->windows->erase(window_id);
-          g_object_unref(self);
-        }, configuration);
-    self->windows->insert({window_id, std::move(webview)});
-    next_window_id_++;
-    g_autoptr(FlValue) result = fl_value_new_int(window_id);
-    fl_method_call_respond_success(method_call, result, nullptr);
-    return;
-  }
-
-  if (strcmp(method, "clearAll") == 0) {
-    for (const auto &item: *self->windows) {
-      item.second->Close();
-    }
-    // If application didn't create a webview, but we called webkit_website_data_manager_clear, there will be a segment fault.
-    // To avoid crash, we create a fake webview first and then clear all data.
-    auto *web_view = webkit_web_view_new();
-    auto *context = webkit_web_view_get_context(WEBKIT_WEB_VIEW(web_view));
-    auto *website_data_manager = webkit_web_context_get_website_data_manager(context);
-    webkit_website_data_manager_clear(website_data_manager, WEBKIT_WEBSITE_DATA_ALL, 0,
-                                      nullptr, nullptr, nullptr);
-    fl_method_call_respond_success(method_call, nullptr, nullptr);
-    return;
-  }
-
-  if (strcmp(method, "isWebviewAvailable") == 0) {
-    g_autoptr(FlValue) result = fl_value_new_bool(true);
-    fl_method_call_respond_success(method_call, result, nullptr);
-    return;
-  }
-
-  // Every other method targets an existing webview.
-  auto *window = webview_window_plugin_get_window(self, method_call);
-  if (!window) {
-    return;
-  }
-
-  if (strcmp(method, "launch") == 0) {
-    window->Navigate(lookup_string(args, "url", "about:blank"));
+    window->Navigate(url, Bool(args, "triggerOnUrlRequestEvent", true));
+    Success(call);
+  } else if (strcmp(method, "setUrlRequestEnabled") == 0) {
+    window->SetUrlRequestEnabled(Bool(args, "enabled", false));
+    Success(call);
   } else if (strcmp(method, "addScriptToExecuteOnDocumentCreated") == 0) {
-    window->RunJavaScriptWhenContentReady(lookup_string(args, "javaScript", ""));
+    const char *script = String(args, "javaScript");
+    if (script == nullptr) {
+      Error(call, "invalid_argument", "javaScript is required");
+      return;
+    }
+    window->RunJavaScriptWhenContentReady(script);
+    Success(call);
   } else if (strcmp(method, "setApplicationNameForUserAgent") == 0) {
-    window->SetApplicationNameForUserAgent(lookup_string(args, "applicationName", ""));
+    const char *name = String(args, "applicationName");
+    if (name == nullptr) {
+      Error(call, "invalid_argument", "applicationName is required");
+      return;
+    }
+    window->SetApplicationNameForUserAgent(name);
+    Success(call);
   } else if (strcmp(method, "back") == 0) {
     window->GoBack();
+    Success(call);
   } else if (strcmp(method, "forward") == 0) {
     window->GoForward();
+    Success(call);
   } else if (strcmp(method, "reload") == 0) {
     window->Reload();
+    Success(call);
   } else if (strcmp(method, "stop") == 0) {
-    window->StopLoading();
-  } else if (strcmp(method, "close") == 0) {
-    window->Close();
+    window->Stop();
+    Success(call);
+  } else if (strcmp(method, "getAllCookies") == 0) {
+    window->GetAllCookies(call);
   } else if (strcmp(method, "evaluateJavaScript") == 0) {
-    // Responds asynchronously once the script has run.
-    window->EvaluateJavaScript(lookup_string(args, "javaScriptString", ""), method_call);
-    return;
-  } else if (strcmp(method, "registerJavaScripInterface") == 0) {
-    window->RegisterJavaScriptInterface(lookup_string(args, "name", ""));
-  } else if (strcmp(method, "unregisterJavaScripInterface") == 0) {
-    window->UnregisterJavaScriptInterface(lookup_string(args, "name", ""));
-  } else if (strcmp(method, "postWebMessageAsString") == 0) {
-    window->PostWebMessage(lookup_string(args, "webMessage", ""), false);
-  } else if (strcmp(method, "postWebMessageAsJson") == 0) {
-    window->PostWebMessage(lookup_string(args, "webMessage", "null"), true);
-  } else if (strcmp(method, "setWebviewWindowVisibility") == 0) {
-    window->SetVisibility(lookup_bool(args, "visible", true));
-  } else if (strcmp(method, "moveWebviewWindow") == 0) {
-    window->Move(static_cast<int>(lookup_int(args, "left", 0)),
-                 static_cast<int>(lookup_int(args, "top", 0)),
-                 static_cast<int>(lookup_int(args, "width", 0)),
-                 static_cast<int>(lookup_int(args, "height", 0)));
-  } else if (strcmp(method, "bringToForeground") == 0) {
-    window->BringToForeground(lookup_bool(args, "maximized", false));
+    const char *script = String(args, "javaScriptString");
+    if (script == nullptr) {
+      Error(call, "invalid_argument", "javaScriptString is required");
+      return;
+    }
+    window->EvaluateJavaScript(script, call);
+  } else if (strcmp(method, "postJavaScriptMessage") == 0) {
+    // WebKit has no web-message API; the bridge dispatches a script instead.
+    const char *script = String(args, "script");
+    if (script == nullptr) {
+      Error(call, "invalid_argument", "script is required");
+      return;
+    }
+    window->EvaluateJavaScript(script, call);
   } else if (strcmp(method, "openDevToolsWindow") == 0) {
-    window->OpenDevTools();
-  } else if (strcmp(method, "setBrightness") == 0) {
-    // WebKitGTK follows the GTK theme; nothing to do.
+    window->OpenInspector();
+    Success(call);
   } else {
-    fl_method_call_respond_not_implemented(method_call, nullptr);
-    return;
+    fl_method_call_respond_not_implemented(call, nullptr);
   }
-  fl_method_call_respond_success(method_call, nullptr, nullptr);
 }
+
+}  // namespace
 
 static void webview_window_plugin_dispose(GObject *object) {
   auto *self = WEBVIEW_WINDOW_PLUGIN(object);
+  // Destructors deliver closing and disconnect native callbacks before
+  // destroying GTK widgets.
   delete self->windows;
   self->windows = nullptr;
-  g_clear_object(&self->method_channel);
+  if (self->channel != nullptr) {
+    g_object_remove_weak_pointer(G_OBJECT(self->channel),
+                                 reinterpret_cast<gpointer *>(&self->channel));
+    self->channel = nullptr;
+  }
   G_OBJECT_CLASS(webview_window_plugin_parent_class)->dispose(object);
-}
-
-// The channel holds a reference to the plugin and the plugin to the channel,
-// so neither is released when its engine shuts down. Without this, the
-// webviews of a window whose engine died (e.g. a sub-window destroyed from
-// outside) stay on screen with nothing left to close them.
-static void on_view_destroyed(GtkWidget *view, gpointer user_data) {
-  auto *self = WEBVIEW_WINDOW_PLUGIN(user_data);
-  if (self->windows) {
-    self->windows->clear();
-  }
-  if (self->method_channel) {
-    fl_method_channel_set_method_call_handler(self->method_channel, nullptr, nullptr, nullptr);
-  }
 }
 
 static void webview_window_plugin_class_init(WebviewWindowPluginClass *klass) {
@@ -221,34 +291,23 @@ static void webview_window_plugin_init(WebviewWindowPlugin *self) {
   self->windows = new std::map<int64_t, std::unique_ptr<WebviewWindow>>();
 }
 
-static void method_call_cb(FlMethodChannel *channel, FlMethodCall *method_call,
-                           gpointer user_data) {
-  WebviewWindowPlugin *plugin = WEBVIEW_WINDOW_PLUGIN(user_data);
-  webview_window_plugin_handle_method_call(plugin, method_call);
-}
-
-void desktop_webview_window_plugin_register_with_registrar(FlPluginRegistrar *registrar) {
-  client_message_channel_plugin_register_with_registrar(registrar);
-
+void desktop_webview_window_plugin_register_with_registrar(
+    FlPluginRegistrar *registrar) {
   WebviewWindowPlugin *plugin = WEBVIEW_WINDOW_PLUGIN(
       g_object_new(webview_window_plugin_get_type(), nullptr));
-
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  // The messenger keeps the channel alive for the engine's lifetime, and the
+  // channel owns the plugin through the handler's destroy notify.
   g_autoptr(FlMethodChannel) channel =
       fl_method_channel_new(fl_plugin_registrar_get_messenger(registrar),
-                            "webview_window",
-                            FL_METHOD_CODEC(codec));
-  g_object_ref(channel);
-  plugin->method_channel = channel;
-  fl_method_channel_set_method_call_handler(channel, method_call_cb,
-                                            g_object_ref(plugin),
-                                            g_object_unref);
-
-  FlView *view = fl_plugin_registrar_get_view(registrar);
-  if (view) {
-    g_signal_connect_object(view, "destroy", G_CALLBACK(on_view_destroyed), plugin,
-                            static_cast<GConnectFlags>(0));
-  }
-
-  g_object_unref(plugin);
+                            kChannel, FL_METHOD_CODEC(codec));
+  plugin->channel = channel;
+  g_object_add_weak_pointer(G_OBJECT(channel),
+                            reinterpret_cast<gpointer *>(&plugin->channel));
+  fl_method_channel_set_method_call_handler(
+      channel,
+      [](FlMethodChannel *, FlMethodCall *call, gpointer user_data) {
+        handle_call(WEBVIEW_WINDOW_PLUGIN(user_data), call);
+      },
+      plugin, g_object_unref);
 }
