@@ -62,7 +62,10 @@ LRESULT FlutterWindow::MessageHandler(HWND hwnd,
 
   switch (message) {
     case WM_FONTCHANGE:
-      flutter_controller_->engine()->ReloadSystemFonts();
+      // Messages can still arrive between OnDestroy and the deferred deletion.
+      if (flutter_controller_) {
+        flutter_controller_->engine()->ReloadSystemFonts();
+      }
       break;
   }
 
