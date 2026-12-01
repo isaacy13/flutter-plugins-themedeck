@@ -8,6 +8,7 @@
 #include "webview_window.h"
 
 #include <tchar.h>
+#include <stdio.h>
 #include <algorithm>
 #include <utility>
 
@@ -141,8 +142,10 @@ void WebviewWindow::CreateAndShow(const Options& options,
       window->CompleteCreation(CreateOutcome::kReady);
       window->PublishNavigationState();
     } else {
-      window->CompleteCreation(CreateOutcome::kFailed,
-                               "Failed to initialize the browser view.");
+      char message[96];
+      sprintf_s(message, "Failed to initialize the browser view (0x%08lX).",
+                static_cast<unsigned long>(result));
+      window->CompleteCreation(CreateOutcome::kFailed, message);
       window->Close();
     }
   });

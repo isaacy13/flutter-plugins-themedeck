@@ -114,6 +114,15 @@ void WebView::Create(std::function<void(HRESULT)> callback) {
   // WebView2 completions may arrive after the native window has closed. Each
   // callback holds only a weak reference, and promotes it on the platform thread.
   auto weak = weak_from_this();
+  // WebView2 requires an STA. Closing an earlier environment can drop this
+  // thread's COM initialization, and the next create then fails with
+  // CO_E_NOTINITIALIZED (0x800401F0). Initialize again and leave it: the
+  // completion is delivered on this thread.
+  const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  if (FAILED(com)) {
+    CompleteCreation(com);
+    return;
+  }
   HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
       nullptr, user_data_folder_.c_str(), nullptr,
       Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
