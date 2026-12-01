@@ -48,6 +48,12 @@ std::string MultiWindowManager::Create(const flutter::EncodableMap* args) {
 
   auto flutter_window = std::make_unique<FlutterWindow>(window_id, config);
 
+  // The previous wallpaper engine is only destroyed here, and it shares
+  // ANGLE's D3D11 device with the engine about to be created. Destroy it
+  // first. Doing it afterwards deletes that device while the new engine is
+  // already drawing, and Skia then calls into a null framebuffer.
+  CleanupRemovedWindows();
+
   std::wstring title = L"";
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(800, 600);
@@ -79,8 +85,6 @@ std::string MultiWindowManager::Create(const flutter::EncodableMap* args) {
 
   // Notify all windows about the change
   NotifyWindowsChanged();
-
-  CleanupRemovedWindows();
 
   return window_id;
 }
