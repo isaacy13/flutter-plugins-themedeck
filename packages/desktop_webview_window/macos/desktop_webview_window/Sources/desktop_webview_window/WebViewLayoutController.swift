@@ -423,17 +423,47 @@ extension WebViewLayoutController: WKDownloadDelegate {
       completionHandler(nil)
       return
     }
+    let reply = DownloadDestinationReply(completionHandler)
     let panel = NSSavePanel()
     panel.nameFieldStringValue = suggestedFilename
     panel.beginSheetModal(for: window) { result in
       guard result == .OK, let url = panel.url else {
-        completionHandler(nil)
+        reply.send(nil)
         return
       }
       // The panel has confirmed replacing an existing file; WKDownload
       // fails instead of overwriting it.
       try? FileManager.default.removeItem(at: url)
-      completionHandler(url)
+      reply.send(url)
+    }
+  }
+}
+
+/// Answers WebKit's question of where to save a download exactly once. WebKit
+/// raises an exception when its completion handler is released without having
+/// been called, and AppKit releases a sheet's handler uncalled when the sheet
+/// never gets shown: its window closed first, or was waiting behind another
+/// sheet. The download is cancelled then.
+@available(macOS 11.3, *)
+private final class DownloadDestinationReply {
+  private var completionHandler: ((URL?) -> Void)?
+
+  init(_ completionHandler: @escaping (URL?) -> Void) {
+    self.completionHandler = completionHandler
+  }
+
+  func send(_ url: URL?) {
+    let handler = completionHandler
+    completionHandler = nil
+    handler?(url)
+  }
+
+  deinit {
+    guard let handler = completionHandler else { return }
+    if Thread.isMainThread {
+      handler(nil)
+    } else {
+      DispatchQueue.main.async { handler(nil) }
     }
   }
 }
