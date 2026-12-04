@@ -133,6 +133,10 @@ class WebView : public std::enable_shared_from_this<WebView> {
   std::wstring navigation_uri_;
   // The latest navigation became a download rather than failing.
   bool download_started_ = false;
+  // The latest top-level navigation, and the latest one whose document
+  // committed (other than WebView2's error page).
+  std::optional<UINT64> navigation_id_;
+  std::optional<UINT64> committed_navigation_id_;
 
   void NotifyStateChanged();
   void ReportLoadError(ICoreWebView2NavigationCompletedEventArgs* args);

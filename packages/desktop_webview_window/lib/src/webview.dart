@@ -146,8 +146,10 @@ abstract class Webview {
   ValueListenable<WebviewNavigationState> get navigationState;
 
   /// Reports top-level navigations that failed to load, such as an unknown
-  /// host or a refused connection. Cancelled navigations, navigations
-  /// declined by [setOnUrlRequestCallback] and downloads are not failures.
+  /// host, a refused connection or a missing file. Cancelled navigations,
+  /// navigations a newer one replaced, navigations declined by
+  /// [setOnUrlRequestCallback], downloads, and navigations whose document is
+  /// showing (such as a media file opened directly) are not failures.
   /// The stream closes with the browser.
   Stream<WebviewLoadError> get onLoadError;
 

@@ -335,13 +335,6 @@ HRESULT WebView::OnWebviewControllerCreated() {
     if (FAILED(hr)) return hr;
   }
 
-  webview_->add_ContentLoading(
-      Callback<ICoreWebView2ContentLoadingEventHandler>(
-          [](ICoreWebView2 *sender,
-             ICoreWebView2ContentLoadingEventArgs *args) { return S_OK; })
-          .Get(),
-      nullptr);
-
   webview_->add_HistoryChanged(
       Callback<ICoreWebView2HistoryChangedEventHandler>(
           [weak = weak_from_this()](ICoreWebView2 *sender, IUnknown *args) {
@@ -378,9 +371,14 @@ HRESULT WebView::OnWebviewControllerCreated() {
           [weak = weak_from_this()](ICoreWebView2 *,
                                    ICoreWebView2ContentLoadingEventArgs *args) {
             auto self = weak.lock();
-            if (!self || self->closed_ || !self->startup_background_) return S_OK;
+            if (!self || self->closed_) return S_OK;
             UINT64 navigation_id;
-            if (SUCCEEDED(args->get_NavigationId(&navigation_id))) {
+            if (FAILED(args->get_NavigationId(&navigation_id))) return S_OK;
+            BOOL is_error_page = FALSE;
+            args->get_IsErrorPage(&is_error_page);
+            // WebView2's own error page stands in for a navigation that failed
+            if (!is_error_page) self->committed_navigation_id_ = navigation_id;
+            if (self->startup_background_) {
               self->startup_navigation_id_ = navigation_id;
             }
             return S_OK;
@@ -396,6 +394,10 @@ HRESULT WebView::OnWebviewControllerCreated() {
             if (!self || self->closed_) return S_OK;
             self->declined_url_.clear();
             self->download_started_ = false;
+            UINT64 navigation_id;
+            if (SUCCEEDED(args->get_NavigationId(&navigation_id))) {
+              self->navigation_id_ = navigation_id;
+            }
             wil::unique_cotaskmem_string navigation_uri;
             if (SUCCEEDED(args->get_Uri(&navigation_uri)) && navigation_uri) {
               self->navigation_uri_ = navigation_uri.get();
@@ -586,6 +588,15 @@ std::string LoadErrorDescription(COREWEBVIEW2_WEB_ERROR_STATUS status) {
 void WebView::ReportLoadError(ICoreWebView2NavigationCompletedEventArgs *args) {
   BOOL success = TRUE;
   if (FAILED(args->get_IsSuccess(&success)) || success) return;
+  UINT64 navigation_id = 0;
+  if (SUCCEEDED(args->get_NavigationId(&navigation_id))) {
+    // A navigation that a newer one replaced is aborted, not failed.
+    if (navigation_id_ && *navigation_id_ != navigation_id) return;
+    // Its document is showing: a media file, which WebView2 opens as a
+    // document that plays it and then aborts the navigation, or a page whose
+    // loading was stopped.
+    if (committed_navigation_id_ == navigation_id) return;
+  }
   const bool download = download_started_;
   download_started_ = false;
   if (download) return;
@@ -593,7 +604,13 @@ void WebView::ReportLoadError(ICoreWebView2NavigationCompletedEventArgs *args) {
   args->get_WebErrorStatus(&status);
   const char *kind = LoadErrorKind(status);
   std::string description = LoadErrorDescription(status);
-  if (status == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN) {
+  const bool is_file = navigation_uri_.rfind(L"file:", 0) == 0;
+  if (is_file && kind != nullptr) {
+    // No server is involved; WebView2 reports a missing or unreadable file
+    // as if a connection had failed.
+    kind = "other";
+    description = "The file could not be opened.";
+  } else if (status == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN) {
     // HTTP error responses and window.stop() are not load failures.
     wil::com_ptr<ICoreWebView2NavigationCompletedEventArgs2> args2;
     int http_status = 0;
