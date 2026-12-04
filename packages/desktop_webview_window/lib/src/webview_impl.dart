@@ -52,6 +52,15 @@ class WebviewImpl extends Webview {
   bool get isClosed => _closed;
 
   @override
+  Future<void> setBackgroundColor(int argb) async {
+    if (!Platform.isWindows) {
+      throw UnsupportedError('setBackgroundColor is supported on Windows');
+    }
+    if (_closed || _closing) return;
+    await _invoke('setBackgroundColor', {'color': argb});
+  }
+
+  @override
   Future<void> setBrightness(Brightness? brightness) async {
     if (!(Platform.isMacOS || Platform.isWindows)) {
       throw UnsupportedError('setBrightness is supported on macOS and Windows');

@@ -202,6 +202,13 @@ abstract class Webview {
   /// without changing other windows sharing its profile.
   Future<void> setBrightness(Brightness? brightness);
 
+  /// Sets the colour shown where no page has painted, on Windows: between a
+  /// document being replaced and the next one's first frame, and behind a
+  /// page that has no background of its own (which expects white). Only the
+  /// red, green and blue of [argb] (0xAARRGGBB) are used. Replaces the
+  /// background the window starts with.
+  Future<void> setBackgroundColor(int argb);
+
   Future<void> addScriptToExecuteOnDocumentCreated(String javaScript);
 
   /// Append a string to the webview's user-agent.

@@ -213,6 +213,14 @@ void WebviewWindowPlugin::HandleMethodCall(
     return;
   }
   const auto& web_view = window->GetWebView();
+  if (web_view && method == "setBackgroundColor") {
+    // 0xAARRGGBB; WebView2 takes an opaque colour here
+    const auto argb = static_cast<uint32_t>(Integer(arguments, "color", 0xFFFFFFFF));
+    web_view->SetPageBackgroundColor(
+        RGB((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF));
+    result->Success();
+    return;
+  }
   if (web_view && method == "setUrlRequestEnabled") {
     web_view->SetUrlRequestEnabled(Bool(arguments, "enabled", false));
     result->Success();

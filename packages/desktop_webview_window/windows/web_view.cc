@@ -660,11 +660,20 @@ void WebView::SetBackgroundColor(COLORREF color) {
   }
 }
 
+void WebView::SetPageBackgroundColor(COLORREF color) {
+  startup_background_ = false;
+  host_background_color_ = color;
+  if (view_window_) InvalidateRect(view_window_.get(), nullptr, TRUE);
+  SetBackgroundColor(color);
+}
+
 void WebView::SetBrightness(int brightness, bool dark) {
   brightness_ = brightness;
-  host_background_color_ = ContentBackgroundColor(dark);
-  if (view_window_) InvalidateRect(view_window_.get(), nullptr, TRUE);
-  if (startup_background_) SetBackgroundColor(host_background_color_);
+  if (startup_background_) {
+    host_background_color_ = ContentBackgroundColor(dark);
+    if (view_window_) InvalidateRect(view_window_.get(), nullptr, TRUE);
+    SetBackgroundColor(host_background_color_);
+  }
   ApplyPreferredColorScheme();
 }
 

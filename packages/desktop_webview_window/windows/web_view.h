@@ -105,6 +105,11 @@ class WebView : public std::enable_shared_from_this<WebView> {
 
   void SetBrightness(int brightness, bool dark);
 
+  // The colour where no page has painted: before a document's first frame, and
+  // behind a page without a background of its own. Replaces the startup
+  // background and the white that follows it.
+  void SetPageBackgroundColor(COLORREF color);
+
   [[nodiscard]] COLORREF HostBackgroundColor() const { return host_background_color_; }
 
  private:
