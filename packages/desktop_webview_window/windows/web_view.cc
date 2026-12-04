@@ -667,6 +667,12 @@ void WebView::SetPageBackgroundColor(COLORREF color) {
   SetBackgroundColor(color);
 }
 
+void WebView::NotifyPositionChanged() {
+  if (webview_controller_) {
+    webview_controller_->NotifyParentWindowPositionChanged();
+  }
+}
+
 void WebView::SetBrightness(int brightness, bool dark) {
   brightness_ = brightness;
   if (startup_background_) {

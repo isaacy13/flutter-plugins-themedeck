@@ -380,6 +380,9 @@ WebviewWindow::MessageHandler(
       if (web_view_ && pos) {
         if (pos->flags & SWP_SHOWWINDOW) web_view_->SetVisible(true);
         if (pos->flags & SWP_HIDEWINDOW) web_view_->SetVisible(false);
+        // Also when the numbers are the same: after SetParent they are
+        // relative to another window, so the place on the screen changed.
+        web_view_->NotifyPositionChanged();
       }
       // DefWindowProc still derives WM_SIZE and WM_MOVE from this message.
       break;

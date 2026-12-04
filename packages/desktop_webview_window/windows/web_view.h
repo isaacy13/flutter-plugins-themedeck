@@ -110,6 +110,12 @@ class WebView : public std::enable_shared_from_this<WebView> {
   // background and the white that follows it.
   void SetPageBackgroundColor(COLORREF color);
 
+  // Tells WebView2 that its host window is somewhere else on the screen now.
+  // It places the windows it opens itself (the list of a <select>, date and
+  // colour pickers, autofill, tooltips) from where it last knew the host to
+  // be, so without this they open where the window used to be.
+  void NotifyPositionChanged();
+
   [[nodiscard]] COLORREF HostBackgroundColor() const { return host_background_color_; }
 
  private:
