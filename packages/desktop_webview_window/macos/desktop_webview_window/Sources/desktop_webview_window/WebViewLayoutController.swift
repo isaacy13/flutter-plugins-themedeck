@@ -42,7 +42,13 @@ struct NavigationState: Equatable {
 /// webview_view; the WebView itself and its delegates stay private.
 class WebViewLayoutController: NSViewController {
   private lazy var webView: WKWebView = {
-    let view = WKWebView()
+    // These only count when given to the web view as it is made: the
+    // configuration it hands out afterwards is a copy.
+    let configuration = WKWebViewConfiguration()
+    configuration.allowsAirPlayForMediaPlayback = true
+    // media starts without a click, as a page asks for
+    configuration.mediaTypesRequiringUserActionForPlayback = []
+    let view = WKWebView(frame: .zero, configuration: configuration)
     // WKWebView has no public macOS canvas setter; use WebKit's KVC switch.
     // underPageBackgroundColor alone does not remove the white page canvas.
     view.setValue(false, forKey: "drawsBackground")
@@ -115,8 +121,6 @@ class WebViewLayoutController: NSViewController {
     // TODO(boyan01) Make it configuable from flutter.
     webView.configuration.preferences.minimumFontSize = 12
     webView.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
-    webView.configuration.allowsAirPlayForMediaPlayback = true
-    webView.configuration.mediaTypesRequiringUserActionForPlayback = .video
 
     for key in Self.observedKeys {
       webView.addObserver(self, forKeyPath: key, options: .new, context: nil)
