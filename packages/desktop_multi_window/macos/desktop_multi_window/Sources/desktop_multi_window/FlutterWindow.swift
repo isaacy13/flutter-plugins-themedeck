@@ -32,6 +32,7 @@ class FlutterWindow: NSObject {
     let windowArgument: String
     private(set) var window: NSWindow
     private var channel: FlutterMethodChannel?
+    weak var windowChannel: WindowChannel?
 
     private var willBecomeActiveObserver: NSObjectProtocol?
     private var didResignActiveObserver: NSObjectProtocol?

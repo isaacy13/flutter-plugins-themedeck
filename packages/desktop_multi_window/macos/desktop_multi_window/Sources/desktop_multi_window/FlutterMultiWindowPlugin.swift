@@ -130,7 +130,8 @@ class MultiWindowManager: NSObject {
     }
 
     func removeWindow(windowId: WindowId) {
-        if windows.removeValue(forKey: windowId) != nil {
+        if let window = windows.removeValue(forKey: windowId) {
+            window.windowChannel?.unregisterAll()
             notifyWindowsChanged()
         }
     }
@@ -163,7 +164,7 @@ class MultiWindowManager: NSObject {
         registrar.addMethodCallDelegate(FlutterMultiWindowPlugin(window: window), channel: channel)
 
         // register window method channel plugin
-        WindowChannel.register(with: registrar)
+        window.windowChannel = WindowChannel.attach(to: registrar)
 
         return channel
     }
