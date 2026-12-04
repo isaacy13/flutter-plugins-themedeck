@@ -202,11 +202,16 @@ abstract class Webview {
   /// without changing other windows sharing its profile.
   Future<void> setBrightness(Brightness? brightness);
 
-  /// Sets the colour shown where no page has painted, on Windows: between a
-  /// document being replaced and the next one's first frame, and behind a
-  /// page that has no background of its own (which expects white). Only the
-  /// red, green and blue of [argb] (0xAARRGGBB) are used. Replaces the
-  /// background the window starts with.
+  /// Sets the colour shown where no page has painted. Only the red, green and
+  /// blue of [argb] (0xAARRGGBB) are used. It replaces the background the
+  /// window starts with, which otherwise follows the system's light or dark
+  /// appearance.
+  ///
+  /// On Windows the colour also shows between a document being replaced and
+  /// the next one's first frame, and behind a page that has no background of
+  /// its own (which expects white). On Linux and macOS it only shows until the
+  /// first document appears: after that WebKit draws its own canvas, which
+  /// follows each document's color-scheme.
   Future<void> setBackgroundColor(int argb);
 
   Future<void> addScriptToExecuteOnDocumentCreated(String javaScript);

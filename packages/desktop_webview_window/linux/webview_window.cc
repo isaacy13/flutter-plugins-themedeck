@@ -299,14 +299,19 @@ WebviewWindow::WebviewWindow(EventSink emit,
   gtk_widget_set_halign(startup_cover_, GTK_ALIGN_FILL);
   gtk_widget_set_valign(startup_cover_, GTK_ALIGN_FILL);
   g_signal_connect(startup_cover_, "draw",
-                   G_CALLBACK((+[](GtkWidget *widget, cairo_t *cr, gpointer) -> gboolean {
+                   G_CALLBACK((+[](GtkWidget *widget, cairo_t *cr, gpointer arg) -> gboolean {
+                     auto *window = static_cast<WebviewWindow *>(arg);
                      GdkRGBA color{1, 1, 1, 1};
-                     gtk_style_context_lookup_color(gtk_widget_get_style_context(widget),
-                                                    "theme_base_color", &color);
+                     if (window->has_startup_color_) {
+                       color = window->startup_color_;
+                     } else {
+                       gtk_style_context_lookup_color(gtk_widget_get_style_context(widget),
+                                                      "theme_base_color", &color);
+                     }
                      gdk_cairo_set_source_rgba(cr, &color);
                      cairo_paint(cr);
                      return TRUE;
-                   })), nullptr);
+                   })), this);
   gtk_overlay_add_overlay(GTK_OVERLAY(container_), startup_cover_);
   gtk_widget_show_all(container_);
 }
@@ -438,6 +443,13 @@ void WebviewWindow::DisconnectCallbacks() {
     webkit_user_script_unref(startup_script_);
     startup_script_ = nullptr;
   }
+}
+
+void WebviewWindow::SetBackgroundColor(uint32_t argb) {
+  startup_color_ = GdkRGBA{((argb >> 16) & 0xFF) / 255.0, ((argb >> 8) & 0xFF) / 255.0,
+                           (argb & 0xFF) / 255.0, 1};
+  has_startup_color_ = true;
+  if (startup_cover_) gtk_widget_queue_draw(startup_cover_);
 }
 
 void WebviewWindow::FinishStartupBackground() {

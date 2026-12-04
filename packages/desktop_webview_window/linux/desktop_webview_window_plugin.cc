@@ -211,6 +211,13 @@ void handle_call(WebviewWindowPlugin *self, FlMethodCall *call) {
     }
     window->Navigate(url, Bool(args, "triggerOnUrlRequestEvent", true));
     Success(call);
+  } else if (strcmp(method, "setBackgroundColor") == 0) {
+    FlValue *color = fl_value_lookup_string(args, "color");
+    window->SetBackgroundColor(
+        color != nullptr && fl_value_get_type(color) == FL_VALUE_TYPE_INT
+            ? static_cast<uint32_t>(fl_value_get_int(color))
+            : 0xFFFFFFFF);
+    Success(call);
   } else if (strcmp(method, "setUrlRequestEnabled") == 0) {
     window->SetUrlRequestEnabled(Bool(args, "enabled", false));
     Success(call);

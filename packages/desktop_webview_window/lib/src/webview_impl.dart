@@ -53,9 +53,6 @@ class WebviewImpl extends Webview {
 
   @override
   Future<void> setBackgroundColor(int argb) async {
-    if (!Platform.isWindows) {
-      throw UnsupportedError('setBackgroundColor is supported on Windows');
-    }
     if (_closed || _closing) return;
     await _invoke('setBackgroundColor', {'color': argb});
   }

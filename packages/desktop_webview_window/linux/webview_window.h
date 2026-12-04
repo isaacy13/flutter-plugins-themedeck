@@ -86,6 +86,10 @@ class WebviewWindow : public dww::Browser {
 
   void OpenInspector();
 
+  // The colour (0xAARRGGBB, alpha ignored) of the cover shown until the first
+  // document can render, instead of the GTK theme's base colour.
+  void SetBackgroundColor(uint32_t argb);
+
  private:
   void OnDestroyed();
   void DisconnectCallbacks();
@@ -109,6 +113,8 @@ class WebviewWindow : public dww::Browser {
   GtkWidget *webview_ = nullptr;
   // Owned by container_, removed once the first document can render.
   GtkWidget *startup_cover_ = nullptr;
+  GdkRGBA startup_color_{1, 1, 1, 1};
+  bool has_startup_color_ = false;
   bool document_committed_ = false;
   // The current load already reported its TLS failure.
   bool tls_error_reported_ = false;

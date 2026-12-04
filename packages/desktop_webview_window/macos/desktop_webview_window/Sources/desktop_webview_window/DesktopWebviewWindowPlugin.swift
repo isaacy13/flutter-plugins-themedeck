@@ -93,6 +93,9 @@ public class DesktopWebviewWindowPlugin: NSObject, FlutterPlugin {
     case "setBrightness":
       wc.setAppearance(brightness: argument["brightness"] as? Int ?? -1)
       result(nil)
+    case "setBackgroundColor":
+      webView.setBackgroundColor(argb: argument["color"] as? Int ?? 0xFFFF_FFFF)
+      result(nil)
     case "addScriptToExecuteOnDocumentCreated":
       guard let javaScript = argument["javaScript"] as? String else {
         result(FlutterError(code: "invalid_argument", message: "javaScript is required", details: nil))

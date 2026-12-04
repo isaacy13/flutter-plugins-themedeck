@@ -11,8 +11,13 @@ import WebKit
 
 /// Paints the fallback behind transparent WebKit content in the window's theme.
 private final class WebViewBackground: NSView {
+  /// Replaces the appearance's own background colour when set.
+  var color: NSColor? {
+    didSet { needsDisplay = true }
+  }
+
   override func draw(_ dirtyRect: NSRect) {
-    NSColor.textBackgroundColor.setFill()
+    (color ?? NSColor.textBackgroundColor).setFill()
     dirtyRect.fill()
   }
 
@@ -283,6 +288,18 @@ class WebViewLayoutController: NSViewController {
     #if DEBUG
       print("\(self) deinited")
     #endif
+  }
+}
+
+extension WebViewLayoutController {
+  /// The colour (0xAARRGGBB, alpha ignored) shown until the first document
+  /// has loaded, instead of the appearance's own background colour.
+  func setBackgroundColor(argb: Int) {
+    (view as? WebViewBackground)?.color = NSColor(
+      srgbRed: CGFloat((argb >> 16) & 0xFF) / 255,
+      green: CGFloat((argb >> 8) & 0xFF) / 255,
+      blue: CGFloat(argb & 0xFF) / 255,
+      alpha: 1)
   }
 }
 
