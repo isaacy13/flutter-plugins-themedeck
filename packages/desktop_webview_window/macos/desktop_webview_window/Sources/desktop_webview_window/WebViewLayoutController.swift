@@ -127,7 +127,9 @@ class WebViewLayoutController: NSViewController {
     }
     observesNavigation = true
 
-    defaultUserAgent = webView.value(forKey: "userAgent") as? String
+    if defaultUserAgent == nil {
+      defaultUserAgent = webView.value(forKey: "userAgent") as? String
+    }
 
     if let bridge = javaScriptBridge {
       let controller = webView.configuration.userContentController
@@ -179,7 +181,11 @@ class WebViewLayoutController: NSViewController {
   }
 
   func setApplicationNameForUserAgent(applicationName: String) {
-    webView.customUserAgent = (defaultUserAgent ?? "") + applicationName
+    // asked here too: the view, which notes it as it loads, may not have yet,
+    // and the name alone would be no user agent
+    let base = defaultUserAgent ?? (webView.value(forKey: "userAgent") as? String)
+    defaultUserAgent = base
+    webView.customUserAgent = (base ?? "") + applicationName
   }
 
   func destroy() {
