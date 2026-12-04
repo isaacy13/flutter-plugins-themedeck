@@ -173,10 +173,15 @@ private class ChannelRegistry {
 
 class WindowChannel: NSObject, FlutterPlugin {
   public static func register(with registrar: FlutterPluginRegistrar) {
+    _ = attach(to: registrar)
+  }
+
+  static func attach(to registrar: FlutterPluginRegistrar) -> WindowChannel {
     let channel = FlutterMethodChannel(
       name: "mixin.one/desktop_multi_window/channels", binaryMessenger: registrar.messenger)
     let instance = WindowChannel(methodChannel: channel)
     registrar.addMethodCallDelegate(instance, channel: channel)
+    return instance
   }
 
   init(methodChannel: FlutterMethodChannel) {
@@ -273,9 +278,18 @@ class WindowChannel: NSObject, FlutterPlugin {
     methodChannel.invokeMethod("methodCall", arguments: arguments, result: result)
   }
 
-  deinit {
+  /// Unregisters this engine's channels. Called when the engine's window
+  /// closes: the engine can outlive the window for a while and can't be relied
+  /// on to answer, so callers get CHANNEL_UNREGISTERED instead of a reply from
+  /// a window that is gone, or no reply at all.
+  func unregisterAll() {
     for channel in methodChannels {
       ChannelRegistry.shared.unregister(channel, window: self)
     }
+    methodChannels.removeAll()
+  }
+
+  deinit {
+    unregisterAll()
   }
 }
