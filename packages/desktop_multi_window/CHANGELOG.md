@@ -1,3 +1,15 @@
+## 0.3.1
+
+* [macOS] add Swift Package Manager support [#482](https://github.com/MixinNetwork/flutter-plugins/pull/482).
+
+## 0.3.0
+
+* [BREAK CHANGE] rewritten, please refer to readme
+
+## 0.2.1
+
+* bug fixed
+
 ## 0.2.0
 * Added the ability to determine whether a created window will be resizable or not
 ([#101](https://github.com/MixinNetwork/flutter-plugins/issues/101) and [#130](https://github.com/MixinNetwork/flutter-plugins/pull/130))

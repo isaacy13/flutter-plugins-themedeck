@@ -1,3 +1,36 @@
+## 0.6.2
+
+- Linux: Read pasted files through the FileTransfer portal inside Flatpak sandboxes, so `Pasteboard.files` returns accessible paths for files the app has no direct permission to. Falls back to `text/uri-list` when the portal cannot provide them. ([#561](https://github.com/MixinNetwork/flutter-plugins/pull/561); thanks [Henry-Hiles](https://github.com/Henry-Hiles))
+
+## 0.6.1
+
+- macOS: Ignore non-file URLs in `Pasteboard.files` so web links are not returned as local file paths. ([#560](https://github.com/MixinNetwork/flutter-plugins/pull/560))
+- iOS: Read and write pasteboard images off the main thread in call order to avoid blocking the UI thread. ([#559](https://github.com/MixinNetwork/flutter-plugins/pull/559); thanks [stanbav](https://github.com/stanbav))
+- Linux: Free native memory in the clipboard implementation. ([#538](https://github.com/MixinNetwork/flutter-plugins/pull/538); thanks [YeungKC](https://github.com/YeungKC))
+
+## 0.6.0
+
+- Android: Migrate to built-in Kotlin to resolve Flutter's Kotlin Gradle Plugin migration warning. ([#536](https://github.com/MixinNetwork/flutter-plugins/pull/536); thanks [bsutton](https://github.com/bsutton))
+- Web: Handle asynchronous errors when reading clipboard HTML and images so failed reads return `null`. ([#493](https://github.com/MixinNetwork/flutter-plugins/pull/493); thanks [loucass](https://github.com/loucass))
+
+### Breaking changes
+
+- Require Flutter 3.44 and Dart 3.12 or later. Upgrade your Flutter SDK before updating to this release.
+
+## 0.5.0
+
+* add SPM Support. [@vicajilau](https://github.com/MixinNetwork/flutter-plugins/pull/463)
+
+## 0.4.0
+
+* introduce Android support. thanks to
+  [@Seidko](https://github.com/MixinNetwork/flutter-plugins/pull/362)
+  [@vicajilau](https://github.com/MixinNetwork/flutter-plugins/pull/383)
+
+## 0.3.0
+
+* bump web version to 1.0.0
+
 ## 0.2.0
 
 * update docs. [@OutdatedGuy](https://github.com/OutdatedGuy)
