@@ -33,6 +33,7 @@ class WebviewWindow : public dww::Browser {
     bool use_position = false;
     bool open_maximized = false;
     bool open_hidden = false;
+    bool allow_downloads = true;
     uint32_t title_bar = 0xF;
     bool has_composer_arguments = false;
     std::string composer_arguments;
@@ -125,6 +126,8 @@ class WebviewWindow : public dww::Browser {
   dww::ComposerBinding composer_;
   bool closing_ = false;
   bool closed_ = false;
+  // False cancels every download without asking where to save it.
+  bool allow_downloads_ = true;
   guint close_source_ = 0;
   bool url_request_enabled_ = false;
   // Set by Navigate(decide: false): the next decision skips Dart.

@@ -147,7 +147,8 @@ public class DesktopWebviewWindowPlugin: NSObject, FlutterPlugin {
       brightness: argument["brightness"] as? Int ?? -1,
       titleBar: UInt32(argument["titleBar"] as? Int ?? 0xF),
       composerArguments: argument["composerArguments"] as? String,
-      javaScriptBridge: argument["javaScriptBridge"] as? String)
+      javaScriptBridge: argument["javaScriptBridge"] as? String,
+      allowDownloads: argument["allowDownloads"] as? Bool ?? true)
     let controller = WebviewWindowController(viewId: viewId, channel: channel, options: options)
     controller.onClosed = { [weak self] wc in
       guard let self = self, self.webviews[wc.viewId] === wc else { return }

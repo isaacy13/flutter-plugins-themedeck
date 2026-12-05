@@ -106,6 +106,7 @@ void WebviewWindowPlugin::Create(const Map& arguments,
       static_cast<uint32_t>(Integer(arguments, "titleBar", 0xF));
   options.deny_camera_and_microphone =
       Bool(arguments, "denyCameraAndMicrophone", false);
+  options.allow_downloads = Bool(arguments, "allowDownloads", true);
   const auto* user_data_folder = String(arguments, "userDataFolderWindows");
   options.user_data_folder = utf8_to_wide(
       user_data_folder ? *user_data_folder : std::string("webview_window_WebView2"));

@@ -65,6 +65,9 @@ class WebView : public std::enable_shared_from_this<WebView> {
 
   void Navigate(const std::wstring &url);
 
+  // False cancels every download without asking where to save it.
+  void SetAllowDownloads(bool allow) { allow_downloads_ = allow; }
+
   void AddScriptToExecuteOnDocumentCreated(const std::wstring &javaScript);
 
   void SetApplicationNameForUserAgent(const std::wstring &application_name);
@@ -163,6 +166,8 @@ class WebView : public std::enable_shared_from_this<WebView> {
   bool triggerOnUrlRequestedEvent{true};
 
   bool deny_camera_and_microphone_{false};
+
+  bool allow_downloads_{true};
 
   // Applied when the controller is created, if SetVisible came first.
   bool visible_{true};

@@ -96,6 +96,7 @@ void create_window(WebviewWindowPlugin *self, FlMethodCall *call) {
   options.use_position = Bool(args, "useWindowPositionAndSize", false);
   options.open_maximized = Bool(args, "openMaximized", false);
   options.open_hidden = Bool(args, "openHidden", false);
+  options.allow_downloads = Bool(args, "allowDownloads", true);
   options.title_bar = static_cast<uint32_t>(Int(args, "titleBar", 0xF));
   if (const char *arguments = String(args, "composerArguments")) {
     options.has_composer_arguments = true;

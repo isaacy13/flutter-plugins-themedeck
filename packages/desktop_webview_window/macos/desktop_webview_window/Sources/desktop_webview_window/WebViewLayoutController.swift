@@ -64,6 +64,9 @@ class WebViewLayoutController: NSViewController {
   // Set by launch(decide: false): the next main-frame navigation skips Dart.
   private var skipNextDecision = false
 
+  /// False cancels every download without asking where to save it.
+  private let allowDownloads: Bool
+
   private var observesNavigation = false
 
   private var isDestroyed = false
@@ -86,10 +89,12 @@ class WebViewLayoutController: NSViewController {
 
   private static let observedKeys = ["canGoBack", "canGoForward", "loading", "title", "URL"]
 
-  init(channel: FlutterMethodChannel, viewId: Int64, javaScriptBridge: String?) {
+  init(channel: FlutterMethodChannel, viewId: Int64, javaScriptBridge: String?,
+       allowDownloads: Bool = true) {
     self.viewId = viewId
     self.channel = channel
     self.javaScriptBridge = javaScriptBridge
+    self.allowDownloads = allowDownloads
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -389,7 +394,7 @@ extension WebViewLayoutController: WKNavigationDelegate {
     }
 
     if #available(macOS 11.3, *), navigationAction.shouldPerformDownload {
-      decisionHandler(.download)
+      decisionHandler(allowDownloads ? .download : .cancel)
       return
     }
 
@@ -424,7 +429,7 @@ extension WebViewLayoutController: WKNavigationDelegate {
       let disposition = (navigationResponse.response as? HTTPURLResponse)?
         .value(forHTTPHeaderField: "Content-Disposition")?.lowercased()
       if !navigationResponse.canShowMIMEType || disposition?.hasPrefix("attachment") == true {
-        decisionHandler(.download)
+        decisionHandler(allowDownloads ? .download : .cancel)
         return
       }
     }

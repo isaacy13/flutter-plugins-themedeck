@@ -290,6 +290,7 @@ HRESULT WebView::OnWebviewControllerCreated() {
               if (!self || self->closed_) return args->put_Cancel(TRUE);
               // The navigation that became this download completes unsuccessfully.
               self->download_started_ = true;
+              if (!self->allow_downloads_) return args->put_Cancel(TRUE);
               wil::com_ptr<ICoreWebView2Deferral> deferral;
               HRESULT hr = args->GetDeferral(&deferral);
               if (FAILED(hr)) return hr;

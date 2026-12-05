@@ -104,6 +104,7 @@ void WebviewWindow::CreateAndShow(const Options& options,
       },
       window_id_, options.user_data_folder, options.deny_camera_and_microphone,
       options.javascript_bridge);
+  web_view_->SetAllowDownloads(options.allow_downloads);
   SetBrightness(options.brightness);
   web_view_->SetVisible(!options.open_hidden);
   HWND view = web_view_->NativeWindow().get();

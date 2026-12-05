@@ -97,6 +97,12 @@ class CreateConfiguration {
 
   final WindowsWebviewOptions windows;
 
+  /// Whether a page may save files: a link or response that becomes a
+  /// download (including a main document the web view cannot show, such as a
+  /// video format it doesn't play) asks where to save it. False cancels every
+  /// download without asking, for web views nobody interacts with.
+  final bool allowDownloads;
+
   const CreateConfiguration({
     this.windowWidth = 1280,
     this.windowHeight = 720,
@@ -110,6 +116,7 @@ class CreateConfiguration {
     this.openHidden = false,
     this.brightness,
     this.windows = const WindowsWebviewOptions(),
+    this.allowDownloads = true,
   });
 
   factory CreateConfiguration.platform() => const CreateConfiguration();
@@ -126,6 +133,7 @@ class CreateConfiguration {
         "openMaximized": openMaximized,
         "openHidden": openHidden,
         "brightness": brightness?.index ?? -1,
+        "allowDownloads": allowDownloads,
         ...windows.toMap(),
       };
 }

@@ -43,6 +43,7 @@ class WebviewWindow : public std::enable_shared_from_this<WebviewWindow>,
     int brightness = -1;
     uint32_t title_bar = 0xF;
     bool deny_camera_and_microphone = false;
+    bool allow_downloads = true;
     std::wstring user_data_folder;
     std::wstring javascript_bridge;
     std::optional<std::string> composer_arguments;

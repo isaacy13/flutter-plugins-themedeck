@@ -48,6 +48,7 @@ void main() {
     await WebviewWindow.create(
       configuration: const CreateConfiguration(
         openHidden: true,
+        allowDownloads: false,
         brightness: Brightness.dark,
         windows: WindowsWebviewOptions(
           userDataFolder: 'profile',
@@ -60,6 +61,7 @@ void main() {
     expect(token, matches(RegExp(r'^[0-9a-f]{32}$')));
     expect(arguments['javaScriptBridge'], javaScriptBridgeSource(token));
     expect(arguments['openHidden'], isTrue);
+    expect(arguments['allowDownloads'], isFalse);
     expect(arguments['brightness'], 0);
     expect(arguments['userDataFolderWindows'], 'profile');
     expect(arguments['denyCameraAndMicrophone'], isTrue);

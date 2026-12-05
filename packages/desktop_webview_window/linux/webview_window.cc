@@ -136,7 +136,8 @@ WebviewWindow::WebviewWindow(EventSink emit,
       request_navigation_(std::move(request_navigation)),
       window_id_(window_id),
       on_close_callback_(std::move(on_close_callback)),
-      default_user_agent_() {
+      default_user_agent_(),
+      allow_downloads_(options.allow_downloads) {
   javascript_cancellable_ = g_cancellable_new();
   // An independent top-level window, as on macOS and Windows: not transient
   // for the app window, so it does not stay above it.
@@ -249,6 +250,10 @@ WebviewWindow::WebviewWindow(EventSink emit,
         auto *window = static_cast<WebviewWindow *>(arg);
         if (webkit_download_get_web_view(download) !=
             WEBKIT_WEB_VIEW(window->webview_)) {
+          return;
+        }
+        if (!window->allow_downloads_) {
+          webkit_download_cancel(download);
           return;
         }
         g_signal_connect(download, "decide-destination",
@@ -698,7 +703,11 @@ gboolean WebviewWindow::DecidePolicy(WebKitPolicyDecision *decision,
             webkit_response_policy_decision_get_response(response_decision))) {
       return false;
     }
-    webkit_policy_decision_download(decision);
+    if (allow_downloads_) {
+      webkit_policy_decision_download(decision);
+    } else {
+      webkit_policy_decision_ignore(decision);
+    }
     return true;
   }
   // Only top-level navigations are decided, as on the other platforms.
