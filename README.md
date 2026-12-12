@@ -11,7 +11,7 @@ Any questions join the [Mixin Flutter group][mixin_group_url]
 
 | Plugin                                                      | Pub                                                                          | Likes                                                                  | Platforms                  |
 |-------------------------------------------------------------|------------------------------------------------------------------------------|------------------------------------------------------------------------|----------------------------|
-| [desktop_drop](./packages/desktop_drop)                     | [![pub package][desktop_drop_version]][desktop_drop_pub]                     | [![likes][desktop_drop_likes]][desktop_drop_score]                     | Windows, Linux, macOS, web |
+| [desktop_drop](./packages/desktop_drop)                     | [![pub package][desktop_drop_version]][desktop_drop_pub]                     | [![likes][desktop_drop_likes]][desktop_drop_score]                     | Windows, Linux, macOS, iOS, Android, web |
 | [desktop_lifecycle](./packages/desktop_lifecycle)           | [![pub package][desktop_lifecycle_version]][desktop_lifecycle_pub]           | [![likes][desktop_lifecycle_likes]][desktop_lifecycle_score]           | Windows, Linux, macOS      |
 | [ogg_opus_player](./packages/ogg_opus_player)               | [![pub package][ogg_opus_player_version]][ogg_opus_player_pub]               | [![likes][ogg_opus_player_likes]][ogg_opus_player_score]               | Windows, Linux, macOS, iOS |
 | [pasteboard](./packages/pasteboard)                         | [![pub package][pasteboard_version]][pasteboard_pub]                         | [![likes][pasteboard_likes]][pasteboard_score]                         | Windows, Linux, macOS, web |
@@ -20,8 +20,9 @@ Any questions join the [Mixin Flutter group][mixin_group_url]
 | [fts5_simple](./packages/fts5_simple)                       | [![pub package][fts5_simple_version]][fts5_simple_pub]                       | [![likes][fts5_simple_likes]][fts5_simple_score]                       | Windows, Linux, macOS      |
 | [desktop_multi_window](./packages/desktop_multi_window)     | [![pub package][desktop_multi_window_version]][desktop_multi_window_pub]     | [![likes][desktop_multi_window_likes]][desktop_multi_window_score]     | Windows, Linux, macOS      |
 | [mixin_logger](./packages/mixin_logger)                     | [![pub package][mixin_logger_version]][mixin_logger_pub]                     | [![likes][mixin_logger_likes]][mixin_logger_score]                     | All Platforms              |
+| [mixin_markdown_widget](./packages/mixin_markdown_widget)   | [![pub package][mixin_markdown_widget_version]][mixin_markdown_widget_pub]   | [![likes][mixin_markdown_widget_likes]][mixin_markdown_widget_score]   | Windows, Linux, macOS      |
 | [ui_device](./packages/ui_device)                           | [![pub package][ui_device_version]][ui_device_pub]                           | [![likes][ui_device_likes]][ui_device_score]                           | iOS                        |
-| [string_tokenizer](./packages/string_tokenizer)             | Not Published                                                                | Not Published                                                          | macOS, iOS                 |
+| [word_segmenter](./packages/word_segmenter)                 | [![pub package][word_segmenter_version]][word_segmenter_pub]                 | [![likes][word_segmenter_likes]][word_segmenter_score]                 | Windows, Linux, macOS, iOS, Android, web |
 
 [desktop_drop_version]: https://img.shields.io/pub/v/desktop_drop.svg
 
@@ -95,6 +96,14 @@ Any questions join the [Mixin Flutter group][mixin_group_url]
 
 [mixin_logger_score]: https://pub.dev/packages/mixin_logger/score
 
+[mixin_markdown_widget_version]: https://img.shields.io/pub/v/mixin_markdown_widget.svg
+
+[mixin_markdown_widget_pub]: https://pub.dev/packages/mixin_markdown_widget
+
+[mixin_markdown_widget_likes]: https://img.shields.io/pub/likes/mixin_markdown_widget
+
+[mixin_markdown_widget_score]: https://pub.dev/packages/mixin_markdown_widget/score
+
 [ui_device_version]: https://img.shields.io/pub/v/ui_device.svg
 
 [ui_device_pub]: https://pub.dev/packages/ui_device
@@ -102,3 +111,11 @@ Any questions join the [Mixin Flutter group][mixin_group_url]
 [ui_device_likes]: https://img.shields.io/pub/likes/ui_device
 
 [ui_device_score]: https://pub.dev/packages/ui_device/score
+
+[word_segmenter_version]: https://img.shields.io/pub/v/word_segmenter.svg
+
+[word_segmenter_pub]: https://pub.dev/packages/word_segmenter
+
+[word_segmenter_likes]: https://img.shields.io/pub/likes/word_segmenter
+
+[word_segmenter_score]: https://pub.dev/packages/word_segmenter/score

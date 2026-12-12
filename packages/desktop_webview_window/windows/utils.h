@@ -8,7 +8,13 @@
 #include <windows.h>
 #include "wil/wrl.h"
 
+#include <string>
+
 namespace webview_window {
+
+inline COLORREF ContentBackgroundColor(bool dark) {
+  return dark ? RGB(32, 32, 32) : RGB(255, 255, 255);
+}
 
 const auto MONITOR_CENTER = 0x0001;        // center rect to monitor
 const auto MONITOR_CLIP = 0x0000;      // clip rect to monitor
@@ -36,6 +42,8 @@ bool SetWindowBackgroundTransparent(HWND hwnd);
 const wchar_t *RegisterWindowClass(LPCWSTR class_name, WNDPROC wnd_proc);
 
 void UnregisterWindowClass(LPCWSTR class_name);
+
+std::string ConvertLPCWSTRToString(LPCWSTR lpcwszStr);
 
 }  // namespace webview_window
 

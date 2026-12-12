@@ -1,3 +1,22 @@
+# Changelog
+
+## 0.8.2
+
+- Android: Fix `OggOpusRecorder` failing to start with `java.util.HashMap cannot be cast to java.lang.String`. ([#553](https://github.com/MixinNetwork/flutter-plugins/pull/553); thanks [JinkeJ](https://github.com/JinkeJ))
+- Windows, Linux: Fix a memory leak of the file path each time an `OggOpusPlayer` or `OggOpusRecorder` is created. ([#530](https://github.com/MixinNetwork/flutter-plugins/pull/530))
+
+## 0.8.1
+
+* [iOS/macOS] add Swift Package Manager support [#496](https://github.com/MixinNetwork/flutter-plugins/pull/496).
+
+## 0.8.0
+
+* [iOS/macOS] break change: raise the minimum supported versions to iOS 13.0 and macOS 10.15.
+* [iOS/macOS] share the native implementation through Flutter's Darwin plugin layout.
+* [iOS/macOS] add speech recognition APIs for Ogg Opus file transcription.
+* [iOS/macOS] add optional live transcription support while recording.
+* [iOS/macOS] update the example app and setup documentation for speech recognition permissions.
+
 ## 0.7.0
 
 * [iOS] support arm64 x86_64 simulator.

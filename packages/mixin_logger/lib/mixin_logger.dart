@@ -1,4 +1,4 @@
-library mixin_logger;
+library;
 
 import 'package:ansicolor/ansicolor.dart';
 import 'package:flutter/foundation.dart';
@@ -26,6 +26,8 @@ final _errorPen = AnsiPen()..red();
 final _wtfPen = AnsiPen()..magenta();
 
 final _writeToFile = platform.WriteToFileImpl();
+
+void Function(String log)? onWriteToFile;
 
 extension _LogLevelExtension on _LogLevel {
   String get prefix {
@@ -141,6 +143,7 @@ void _print(String message, _LogLevel level) {
   final output = '${formatDateTime(DateTime.now())} ${level.prefix} $message';
   if (logToFile && !kIsWeb) {
     _writeToFile.writeLog(output);
+    onWriteToFile?.call(output);
   }
   if (kLogMode) {
     // ignore: avoid_print

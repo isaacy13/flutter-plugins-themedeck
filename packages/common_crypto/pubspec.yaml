@@ -1,11 +1,11 @@
 name: common_crypto
+resolution: workspace
 description: apple CommonCrypto ffi bindings for Dart.
 version: 0.0.1
 homepage: https://github.com/MixinNetwork/flutter-plugins
 
 environment:
-  sdk: '>=3.0.0 <4.0.0'
-  flutter: '>=3.3.0'
+  sdk: '>=3.5.0 <4.0.0'
 
 platforms:
   ios:
@@ -14,10 +14,11 @@ platforms:
 dependencies:
   flutter:
     sdk: flutter
-  ffi: ^2.0.0
+  ffi: ^2.1.0
 
 dev_dependencies:
-  ffigen: ^8.0.2
+  ffigen: ^23.0.0
   flutter_test:
     sdk: flutter
-  flutter_lints: ^2.0.0
+  flutter_lints: ^6.0.0
+  pointycastle: ^3.7.3
