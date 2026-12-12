@@ -125,6 +125,32 @@ gboolean decide_policy_cb(WebKitWebView *web_view,
   return window->DecidePolicy(decision, type);
 }
 
+
+// WebKit takes the languages it tells pages from the C library's locale. Under
+// the C or POSIX locale (minimal systems, containers, WSL) a page is told its
+// language is "C", which is no language tag: Intl throws on it, and Spotify's
+// player shows "Application error". American English is offered then.
+void OfferALanguageUnderTheCLocale(WebKitWebContext *context) {
+  static bool checked = false;
+  if (checked) return;
+  checked = true;
+  for (const gchar *const *name = g_get_language_names(); *name; ++name) {
+    if (g_strcmp0(*name, "C") != 0 && g_strcmp0(*name, "POSIX") != 0 &&
+        !g_str_has_prefix(*name, "C.")) {
+      return;
+    }
+  }
+  const gchar *languages[] = {"en-US", nullptr};
+  webkit_web_context_set_preferred_languages(context, languages);
+}
+
+// A wallpaper plays with sound by itself: WebKitGTK's default lets a page
+// start only muted media without a click, so music (Spotify's player, songs
+// out of a new Audio()) stayed paused when the app pressed the page's Play.
+WebKitWebsitePolicies *PlayWithSoundWithoutAClick() {
+  return webkit_website_policies_new_with_policies(
+      "autoplay", WEBKIT_AUTOPLAY_ALLOW, nullptr);
+}
 }  // namespace
 
 WebviewWindow::WebviewWindow(EventSink emit,
@@ -168,7 +194,10 @@ WebviewWindow::WebviewWindow(EventSink emit,
     gtk_window_maximize(GTK_WINDOW(window_));
   }
 
-  webview_ = webkit_web_view_new();
+  OfferALanguageUnderTheCLocale(webkit_web_context_get_default());
+  g_autoptr(WebKitWebsitePolicies) policies = PlayWithSoundWithoutAClick();
+  webview_ = GTK_WIDGET(
+      g_object_new(WEBKIT_TYPE_WEB_VIEW, "website-policies", policies, nullptr));
   g_object_ref_sink(webview_);
   g_signal_connect(webview_, "load-changed",
                    G_CALLBACK(+[](WebKitWebView *, WebKitLoadEvent event, gpointer arg) {
