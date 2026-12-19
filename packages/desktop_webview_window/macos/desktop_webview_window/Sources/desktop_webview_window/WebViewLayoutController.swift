@@ -41,14 +41,14 @@ struct NavigationState: Equatable {
 /// Owns the WKWebView. Its view is the container handed to composers as
 /// webview_view; the WebView itself and its delegates stay private.
 class WebViewLayoutController: NSViewController {
-  private lazy var webView: WKWebView = {
+  private lazy var webView: BrowserWebView = {
     // These only count when given to the web view as it is made: the
     // configuration it hands out afterwards is a copy.
     let configuration = WKWebViewConfiguration()
     configuration.allowsAirPlayForMediaPlayback = true
     // media starts without a click, as a page asks for
     configuration.mediaTypesRequiringUserActionForPlayback = []
-    let view = WKWebView(frame: .zero, configuration: configuration)
+    let view = BrowserWebView(frame: .zero, configuration: configuration)
     // WKWebView has no public macOS canvas setter; use WebKit's KVC switch.
     // underPageBackgroundColor alone does not remove the white page canvas.
     view.setValue(false, forKey: "drawsBackground")
@@ -57,9 +57,17 @@ class WebViewLayoutController: NSViewController {
 
   private static let bridgeHandlerName = "desktopWebview"
 
+  /// signInFieldHandler in sign_in_fields.dart.
+  private static let signInFieldHandlerName = "desktopWebviewSignInField"
+
   private let javaScriptBridge: String?
 
   private var observesBridge = false
+
+  /// Runs in every frame when the window offers password AutoFill.
+  private let signInFieldScript: String?
+
+  private var observesSignInFields = false
 
   // Set by launch(decide: false): the next main-frame navigation skips Dart.
   private var skipNextDecision = false
@@ -90,11 +98,12 @@ class WebViewLayoutController: NSViewController {
   private static let observedKeys = ["canGoBack", "canGoForward", "loading", "title", "URL"]
 
   init(channel: FlutterMethodChannel, viewId: Int64, javaScriptBridge: String?,
-       allowDownloads: Bool = true) {
+       allowDownloads: Bool = true, signInFieldScript: String? = nil) {
     self.viewId = viewId
     self.channel = channel
     self.javaScriptBridge = javaScriptBridge
     self.allowDownloads = allowDownloads
+    self.signInFieldScript = signInFieldScript
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -142,6 +151,19 @@ class WebViewLayoutController: NSViewController {
       controller.addUserScript(
         WKUserScript(source: bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
       observesBridge = true
+    }
+    // In its own world, so pages can't post to the handler; in every frame,
+    // as sign-in forms are often in one.
+    if let script = signInFieldScript, #available(macOS 11.0, *) {
+      let controller = webView.configuration.userContentController
+      controller.add(
+        WeakScriptMessageHandler(self), contentWorld: .defaultClient,
+        name: Self.signInFieldHandlerName)
+      controller.addUserScript(
+        WKUserScript(
+          source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false,
+          in: .defaultClient))
+      observesSignInFields = true
     }
     #if DEBUG
     if #available(macOS 13.3, *) {
@@ -215,6 +237,11 @@ class WebViewLayoutController: NSViewController {
         webView.configuration.userContentController.removeScriptMessageHandler(
           forName: Self.bridgeHandlerName)
         observesBridge = false
+      }
+      if observesSignInFields, #available(macOS 11.0, *) {
+        webView.configuration.userContentController.removeScriptMessageHandler(
+          forName: Self.signInFieldHandlerName, contentWorld: .defaultClient)
+        observesSignInFields = false
       }
       webView.stopLoading()
       webView.removeFromSuperview()
@@ -569,6 +596,11 @@ extension WebViewLayoutController: WKUIDelegate {
 
 extension WebViewLayoutController: WKScriptMessageHandler {
   func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+    if message.name == Self.signInFieldHandlerName {
+      // a click into an empty sign-in field, in any frame
+      if !isDestroyed, observesSignInFields { webView.showAutoFillMenu() }
+      return
+    }
     guard !isDestroyed, message.name == Self.bridgeHandlerName,
           message.frameInfo.isMainFrame,
           let body = message.body as? String else {

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:desktop_webview_window/desktop_webview_window.dart';
 import 'package:desktop_webview_window/src/js_bridge.dart';
+import 'package:desktop_webview_window/src/sign_in_fields.dart';
 import 'package:desktop_webview_window/src/browser_runtime.dart';
 import 'package:desktop_webview_window/src/webview_impl.dart';
 import 'package:flutter/foundation.dart';
@@ -81,6 +82,24 @@ void main() {
     expect(arguments['titleBar'], 2 | 4);
     expect(arguments['composerArguments'], '{"layout":"sidebar"}');
     expect(arguments['brightness'], -1);
+  });
+
+  test('password AutoFill is off unless asked for, and then sends its script',
+      () async {
+    await WebviewWindow.create();
+    var arguments = calls.single.arguments as Map;
+    expect(arguments['passwordAutoFill'], isFalse);
+    expect(arguments.containsKey('signInFieldScript'), isFalse);
+
+    calls.clear();
+    await WebviewWindow.create(
+      configuration: const CreateConfiguration(passwordAutoFill: true),
+    );
+    arguments = calls.single.arguments as Map;
+    expect(arguments['passwordAutoFill'], isTrue);
+    expect(arguments['signInFieldScript'], signInFieldScript);
+    // the native handler the script posts to
+    expect(signInFieldScript, contains('handlers.$signInFieldHandler'));
   });
 
   test('page messages reach the named handler with decoded data and origin',

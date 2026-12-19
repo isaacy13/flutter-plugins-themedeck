@@ -31,6 +31,7 @@ final class WebviewWindowController: NSWindowController {
     let composerArguments: String?
     let javaScriptBridge: String?
     let allowDownloads: Bool
+    let signInFieldScript: String?
   }
 
   private let channel: FlutterMethodChannel
@@ -55,7 +56,7 @@ final class WebviewWindowController: NSWindowController {
     self.channel = channel
     webViewController = WebViewLayoutController(
       channel: channel, viewId: viewId, javaScriptBridge: options.javaScriptBridge,
-      allowDownloads: options.allowDownloads)
+      allowDownloads: options.allowDownloads, signInFieldScript: options.signInFieldScript)
     super.init(window: nil)
 
     let styleMask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]

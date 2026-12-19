@@ -240,6 +240,7 @@ HRESULT WebView::OnWebviewControllerCreated() {
   settings->put_AreDevToolsEnabled(FALSE);
   settings->put_IsStatusBarEnabled(false);
   settings->put_IsWebMessageEnabled(true);
+  ApplyPasswordAutofill();
 
   wil::com_ptr<ICoreWebView2Settings2> settings2;
   hr = settings->QueryInterface(IID_PPV_ARGS(&settings2));
@@ -702,6 +703,22 @@ void WebView::SetVisible(bool visible) {
   if (webview_controller_) {
     webview_controller_->put_IsVisible(visible);
   }
+}
+
+void WebView::SetPasswordAutofill(bool enabled) {
+  password_autofill_ = enabled;
+  ApplyPasswordAutofill();
+}
+
+void WebView::ApplyPasswordAutofill() {
+  if (!webview_) return;
+  wil::com_ptr<ICoreWebView2Settings> settings;
+  if (FAILED(webview_->get_Settings(&settings)) || !settings) return;
+  // Runtimes before 1.0.902 have neither switch and keep their defaults.
+  wil::com_ptr<ICoreWebView2Settings4> settings4;
+  if (FAILED(settings->QueryInterface(IID_PPV_ARGS(&settings4))) || !settings4) return;
+  settings4->put_IsPasswordAutosaveEnabled(password_autofill_ ? TRUE : FALSE);
+  if (password_autofill_) settings4->put_IsGeneralAutofillEnabled(TRUE);
 }
 
 void WebView::Focus() {

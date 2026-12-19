@@ -68,6 +68,11 @@ class WebView : public std::enable_shared_from_this<WebView> {
   // False cancels every download without asking where to save it.
   void SetAllowDownloads(bool allow) { allow_downloads_ = allow; }
 
+  // Lets WebView2 offer to save passwords, and suggest saved passwords and
+  // other form entries, for windows people sign in to sites in. WebView2
+  // saves no passwords by default.
+  void SetPasswordAutofill(bool enabled);
+
   void AddScriptToExecuteOnDocumentCreated(const std::wstring &javaScript);
 
   void SetApplicationNameForUserAgent(const std::wstring &application_name);
@@ -168,6 +173,10 @@ class WebView : public std::enable_shared_from_this<WebView> {
   bool deny_camera_and_microphone_{false};
 
   bool allow_downloads_{true};
+
+  bool password_autofill_{false};
+
+  void ApplyPasswordAutofill();
 
   // Applied when the controller is created, if SetVisible came first.
   bool visible_{true};

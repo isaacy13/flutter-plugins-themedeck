@@ -1,5 +1,7 @@
 import 'dart:ui' show Brightness;
 
+import 'sign_in_fields.dart';
+
 /// Options that only WebView2 on Windows honours.
 class WindowsWebviewOptions {
   const WindowsWebviewOptions({
@@ -103,6 +105,19 @@ class CreateConfiguration {
   /// download without asking, for web views nobody interacts with.
   final bool allowDownloads;
 
+  /// Lets the system's password AutoFill serve sign-in pages, for windows
+  /// people sign in to sites in.
+  ///
+  /// - Windows: WebView2 offers to save passwords, and suggests saved
+  ///   passwords and other form entries (its own, in the user data folder).
+  /// - macOS: a click into an empty sign-in field opens the Mac's AutoFill
+  ///   menu there, the AutoFill items of the field's context menu (on macOS 14
+  ///   and later), so a password from the Passwords app or another password
+  ///   manager is a click away. macOS suggests passwords in a web view by
+  ///   itself only on sites that list the app in their associated domains.
+  /// - Linux: WebKitGTK has no password AutoFill; nothing changes.
+  final bool passwordAutoFill;
+
   const CreateConfiguration({
     this.windowWidth = 1280,
     this.windowHeight = 720,
@@ -117,6 +132,7 @@ class CreateConfiguration {
     this.brightness,
     this.windows = const WindowsWebviewOptions(),
     this.allowDownloads = true,
+    this.passwordAutoFill = false,
   });
 
   factory CreateConfiguration.platform() => const CreateConfiguration();
@@ -134,6 +150,8 @@ class CreateConfiguration {
         "openHidden": openHidden,
         "brightness": brightness?.index ?? -1,
         "allowDownloads": allowDownloads,
+        "passwordAutoFill": passwordAutoFill,
+        if (passwordAutoFill) "signInFieldScript": signInFieldScript,
         ...windows.toMap(),
       };
 }
